@@ -213,10 +213,14 @@ class DependencyEngine:
 
         # Impact score (0-100) based on affected count and depth
         impact_score = min(100.0, len(affected_components) * 15.0 + len(affected_services) * 30.0)
+        has_evidence = flag_node_id in {node["id"] for node in graph["nodes"]} and any(
+            edge["source"] == flag_node_id for edge in graph["edges"]
+        )
 
         return {
             "flag_key": flag_key,
             "impact_score": impact_score,
+            "has_evidence": has_evidence,
             "affected_components_count": len(affected_components),
             "affected_services_count": len(affected_services),
             "affected_services": affected_services,

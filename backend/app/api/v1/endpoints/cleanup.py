@@ -306,7 +306,7 @@ async def create_pull_request(
 async def refresh_pull_request(
     org_id: uuid.UUID,
     patch_id: uuid.UUID,
-    membership: Annotated[OrganizationMember, Depends(require_org_member)],
+    membership: Annotated[OrganizationMember, Depends(require_org_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     patch = await _patch_for_org(db, org_id, patch_id)

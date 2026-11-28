@@ -152,24 +152,26 @@ CLI tests: `python -m unittest discover -s cli/tests -v`. See the [end-to-end re
 
 ## Status & known limitations
 
-**Latest recorded full-stack QA: 28 November 2026 on `completion/final-readiness` at commit `3d64c6d`.** This cleanup branch is based on `main` and does not include every change from that tested branch, so those results are historical and do not certify this branch. A fresh check on this branch passed backend pytest (35), TypeScript, production build (20 routes), `npm audit` (zero vulnerabilities) and `docker compose config --quiet`; frontend lint reports 34 findings. Docker health and migrations could not be checked because the Docker engine was unavailable. This snapshot is not a production-readiness score.
+**Latest local QA: 28 November 2026 on `fix/flagforge-final-hardening`.** The current run passed backend pytest (67), CLI unittest (12), setup-helper tests (3 passed, 1 platform-specific skip), frontend lint and TypeScript, Next.js production build (20 routes), `npm audit` (0 vulnerabilities), Docker Compose validation, and headed Chromium Playwright (1 workflow passed in 14.2s; 15.9s total). All 10 long-running Compose services were healthy; both migration jobs exited 0; Alembic current/head is `010_nullable_rollout_velocity`. See the [dated end-to-end report](docs/END_TO_END_TEST_REPORT.md) for scope and evidence. This is local demo verification, not a production-readiness score.
 
 | Check | Recorded result |
 |---|---|
-| Docker Full profile | 10 long-running services healthy; migrations passed |
-| Latest full-stack QA (completion branch) | Backend 46 and CLI 12 passed; frontend lint/type/build passed; 1 headed Playwright workflow passed; Docker health and migrations passed |
-| Current hygiene branch checks | Backend 35 passed; TypeScript and production build passed (20 routes); `npm audit` reported 0 vulnerabilities; frontend lint failed with 34 findings; Docker health unavailable |
-| Database (historical full-stack QA) | Alembic at `009_encrypt_webhook_secrets`; isolated restore drill passed |
+| Docker Full profile | 10 long-running services healthy; both migration jobs exited 0 |
+| Backend and CLI | Backend 67 passed; CLI 12 passed |
+| Frontend | Lint and TypeScript passed; production build generated 20 routes; npm audit found 0 vulnerabilities |
+| Browser E2E | Headed Chromium: 1 workflow passed in 14.2s (15.9s total); desktop and 390px mobile checked |
+| Database | Alembic current/head: `010_nullable_rollout_velocity` |
+| Setup helper | 3 passed; 1 Windows symlink test skipped on this platform |
 
 **Important limitations:**
-- Fresh Flagsmith authentication and sync were not verified in the latest QA run. Earlier local Staging sync and webhook checks are historical, not fresh results.
+- Fresh Flagsmith authentication and sync were not verified in the latest QA run. Earlier isolated local Staging sync and webhook checks are historical, not fresh results.
 - Cleanup-to-GitHub-PR is implemented but only mock-tested for the app workflow; live GitHub credentials were not configured.
-- The latest full-stack QA on the separate completion branch had no telemetry windows. The OTLP pipeline is implemented and automated-ingestion tested; earlier live pipeline verification used demo-app traffic, not customer traffic. Missing data must not be read as healthy.
+- The latest browser session had no telemetry windows. The OTLP pipeline is implemented; prior pipeline verification used demo-app traffic, not customer traffic. Missing data must not be read as healthy.
 - Chaos Lab is synthetic and does not generate load or mutate Flagsmith.
 - Remote rollback is disabled; the endpoint returns `501` without provider mutation.
 - Production hosting, TLS, high availability, production load testing and independent security testing are not verified. Do not expose this local Compose setup publicly.
 
-For current details, see [Known limitations](docs/KNOWN_LIMITATIONS.md) and the [competition readiness report](docs/FINAL_COMPETITION_READINESS_REPORT.md). Re-run checks before making claims about a newer build.
+Fresh browser screenshots and run artifacts are local and ignored by Git. For current scope and known limitations, see [Known limitations](docs/KNOWN_LIMITATIONS.md), the [end-to-end report](docs/END_TO_END_TEST_REPORT.md), and the [competition readiness report](docs/FINAL_COMPETITION_READINESS_REPORT.md). Live Flagsmith access/synchronization, customer telemetry, public hosting, TLS, load/HA, and independent security testing remain unverified; this project is not production-ready.
 
 ## Repository structure
 
@@ -192,7 +194,7 @@ Use a dedicated demo Flagsmith organization, least-privilege credentials and sho
 
 ## Documentation
 
-[Architecture](docs/ARCHITECTURE.md) · [Docker setup](docs/DOCKER_SETUP.md) · [Local self-hosted quickstart](docs/SELF_HOSTED_QUICKSTART.md) · [Flagsmith setup](docs/FLAGSMITH_SETUP.md) · [Integrations](docs/INTEGRATIONS.md) · [Security review](docs/SECURITY_REVIEW.md) · [CLI guide on completion branch](https://github.com/shivamBhela/FlagForge/blob/completion/final-readiness/cli/README.md) · [QA report](docs/FINAL_COMPETITION_READINESS_REPORT.md)
+[Architecture](docs/ARCHITECTURE.md) · [Docker setup](docs/DOCKER_SETUP.md) · [Local self-hosted quickstart](docs/SELF_HOSTED_QUICKSTART.md) · [Flagsmith setup](docs/FLAGSMITH_SETUP.md) · [Integrations](docs/INTEGRATIONS.md) · [Security review](docs/SECURITY_REVIEW.md) · [CLI guide](cli/README.md) · [QA report](docs/FINAL_COMPETITION_READINESS_REPORT.md)
 
 ---
 

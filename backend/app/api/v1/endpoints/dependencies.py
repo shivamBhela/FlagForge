@@ -17,8 +17,6 @@ async def get_dependency_graph(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     engine = DependencyEngine(db=db, organization_id=org_id)
-    # Ensure inferred edges are populated if any flag references exist
-    await engine.build_inferred_graph_from_references()
     return await engine.get_graph()
 
 

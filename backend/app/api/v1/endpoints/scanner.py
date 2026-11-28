@@ -1,14 +1,15 @@
 import uuid
 from typing import Annotated, List, Optional, Dict
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.models.organization import OrganizationMember
 from app.models.code_intelligence import Repository, Scan, FlagReference
+from app.models.project import Project
 from app.services.scanner import CodeScanner
-from app.api.deps import require_org_member, require_org_admin
+from app.api.deps import require_org_member, require_org_admin, require_org_developer
 
 router = APIRouter()
 
@@ -22,9 +23,10 @@ class RepositoryCreate(BaseModel):
 
 
 class ScanTriggerRequest(BaseModel):
-    commit_sha: str = "HEAD"
-    branch: str = "main"
-    custom_files: Optional[Dict[str, str]] = None
+    model_config = ConfigDict(extra="forbid")
+
+    commit_sha: str = Field(default="HEAD", min_length=1, max_length=40)
+    branch: Optional[str] = Field(default=None, min_length=1, max_length=100)
 
 
 @router.get("/organizations/{org_id}/repositories")
@@ -45,6 +47,17 @@ async def create_repository(
     membership: Annotated[OrganizationMember, Depends(require_org_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
+    try:
+        CodeScanner.validate_public_github_repository_url(repo_in.repo_url.strip())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if repo_in.project_id is not None:
+        project = (await db.execute(select(Project.id).where(
+            Project.id == repo_in.project_id,
+            Project.organization_id == org_id,
+        ))).scalar_one_or_none()
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found in this organization")
     repo = Repository(
         organization_id=org_id,
         project_id=repo_in.project_id,
@@ -106,7 +119,7 @@ async def trigger_scan(
     org_id: uuid.UUID,
     repo_id: uuid.UUID,
     scan_in: ScanTriggerRequest,
-    membership: Annotated[OrganizationMember, Depends(require_org_member)],
+    membership: Annotated[OrganizationMember, Depends(require_org_developer)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     # Verify repository exists and belongs to this organization (IDOR protection)
@@ -125,8 +138,7 @@ async def trigger_scan(
     scan = await scanner.execute_scan(
         repository_id=repo_id,
         commit_sha=scan_in.commit_sha,
-        branch=scan_in.branch,
-        custom_files=scan_in.custom_files,
+        branch=scan_in.branch or repo.default_branch or "main",
     )
     return scan
 

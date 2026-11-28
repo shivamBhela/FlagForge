@@ -26,13 +26,13 @@ def test_job_submission_persists_and_scopes_to_organization(client, monkeypatch)
     org_id, headers = _org(client, f"queue-{uuid.uuid4().hex}@flagforge.io")
     repository = client.post(
         f"/api/v1/organizations/{org_id}/repositories",
-        json={"name": "qa-repository", "repo_url": "https://example.invalid/qa", "language": "typescript"},
+        json={"name": "qa-repository", "repo_url": "https://github.com/qa/qa-repository", "language": "typescript"},
         headers=headers,
     )
     assert repository.status_code == 201
     submitted = client.post(
         f"/api/v1/organizations/{org_id}/jobs/repository-scan",
-        json={"repository_id": repository.json()["id"], "custom_files": {"src/qa.ts": "flagsmith.hasFeature('qa_flag')"}},
+        json={"repository_id": repository.json()["id"]},
         headers=headers,
     )
     assert submitted.status_code == 202
@@ -59,7 +59,7 @@ def test_job_submission_rejects_cross_tenant_repository(client, monkeypatch):
     second_org, second_headers = _org(client, f"queue-b-{uuid.uuid4().hex}@flagforge.io")
     repository = client.post(
         f"/api/v1/organizations/{first_org}/repositories",
-        json={"name": "private", "repo_url": "https://example.invalid/private"},
+        json={"name": "private", "repo_url": "https://github.com/tenant-a/private"},
         headers=first_headers,
     ).json()
     result = client.post(

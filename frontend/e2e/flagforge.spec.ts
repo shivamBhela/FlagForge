@@ -9,9 +9,13 @@ const routePaths = [
 test('registers, persists, navigates, validates integrations, and runs synthetic Staging workflow', async ({ page }) => {
   test.setTimeout(90000);
   const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
   const failedRequests: string[] = [];
   const serverErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
   page.on('requestfailed', request => failedRequests.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText}`));
   page.on('response', response => {
     if (response.status() >= 500) serverErrors.push(`${response.status()} ${response.url()}`);
@@ -33,7 +37,8 @@ test('registers, persists, navigates, validates integrations, and runs synthetic
   await emailField.fill(email);
   await page.getByPlaceholder('At least 8 characters').fill(password);
   await page.getByRole('button', { name: 'Get Started' }).click();
-  await expect(page).toHaveURL(/\/organizations\/new$/);
+  await expect(page).toHaveURL(/\/organizations\/new$/, { timeout: 15000 });
+  await expect(page.getByRole('heading', { name: 'Create New Organization' })).toBeVisible();
   await page.getByPlaceholder('Acme Global Inc').fill(`FlagForge QA ${unique}`);
   await page.getByRole('button', { name: 'Create Organization' }).click();
   await expect(page).toHaveURL(/\/projects$/);
@@ -68,7 +73,11 @@ test('registers, persists, navigates, validates integrations, and runs synthetic
   for (const route of routePaths) {
     await page.goto(route);
     await expect(page.locator('main')).toBeVisible();
-    await expect(page.locator('main').getByText(/Loading[^.]*…/)).toHaveCount(0, { timeout: 10000 }).catch(() => {});
+    if (route !== '/login' && route !== '/register') {
+      await expect(page.getByRole('button', { name: /sign out/i }), `session should persist while visiting ${route}`)
+        .toBeVisible({ timeout: 15000 });
+    }
+    await expect(page.locator('main').getByText(/Loading[^.]*?(?:\.{3}|…)/)).toHaveCount(0, { timeout: 15000 });
     const mainText = (await page.locator('main').innerText()).trim();
     expect(mainText.length, `route rendered empty main: ${route}`).toBeGreaterThan(20);
     await page.screenshot({ path: `test-results/routes-${route.replace(/[^a-z0-9]+/gi, '-') || 'home'}.png`, fullPage: true });
@@ -98,7 +107,7 @@ test('registers, persists, navigates, validates integrations, and runs synthetic
   await page.goto('/scanner');
   const scannerSearch = page.getByPlaceholder('Search by flag key or file...');
   await scannerSearch.fill(`no-such-reference-${unique}`);
-  await expect(page.getByText('No code references discovered yet. Click "Run AST Scan" to analyze your repository.')).toBeVisible();
+  await expect(page.getByText('No code references discovered yet. Select a repository and click "Run AST Scan" to analyze source code.')).toBeVisible();
   await scannerSearch.fill('checkout_v2_redesign');
   await expect(page.getByText('checkout_v2_redesign', { exact: true }).first()).toBeVisible();
 
@@ -135,7 +144,6 @@ test('registers, persists, navigates, validates integrations, and runs synthetic
   await page.screenshot({ path: 'test-results/integrations-desktop.png', fullPage: true });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/integrations');
   await expect(page.locator('main')).toBeVisible();
   const dimensions = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, page: document.documentElement.scrollWidth }));
   expect(dimensions.page, `mobile horizontal overflow: ${JSON.stringify(dimensions)}`).toBeLessThanOrEqual(dimensions.viewport + 1);
@@ -150,6 +158,7 @@ test('registers, persists, navigates, validates integrations, and runs synthetic
   await expect(page.getByText(`FlagForge QA ${unique}`, { exact: true }).first()).toBeVisible();
 
   expect(pageErrors, 'uncaught JavaScript errors').toEqual([]);
+  expect(consoleErrors, 'browser console errors').toEqual([]);
   expect(serverErrors, 'HTTP 5xx responses').toEqual([]);
   const unexpectedFailedRequests = failedRequests.filter(request => !request.includes('ERR_ABORTED'));
   expect(unexpectedFailedRequests, 'unexpected failed network requests').toEqual([]);

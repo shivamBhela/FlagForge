@@ -26,6 +26,16 @@ if ($LASTEXITCODE -ne 0) {
     throw "Docker Engine is unavailable. Start Docker Desktop and wait until 'docker info' reports a Server section."
 }
 
+$existingEnvItem = Get-Item -LiteralPath ".env" -Force -ErrorAction SilentlyContinue
+if ($existingEnvItem) {
+    if (($existingEnvItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Refusing to read or replace .env because it is a symbolic link or reparse point."
+    }
+    if ($existingEnvItem.PSIsContainer) {
+        throw "Refusing to use .env because that path is a directory."
+    }
+}
+
 if (-not (Test-Path -LiteralPath ".env")) {
     $postgresPassword = New-HexSecret 24
     $flagsmithPostgresPassword = New-HexSecret 24
@@ -75,11 +85,68 @@ if (-not (Test-Path -LiteralPath ".env")) {
     Write-Host "Created .env with generated local-only secrets. The file is gitignored."
 } else {
     Write-Host "Using existing .env and preserving its configured values."
-    $existingEnv = Get-Content -LiteralPath ".env"
-    if (-not ($existingEnv | Where-Object { $_ -match '^OTEL_INGEST_TOKEN=' })) {
-        Add-Content -LiteralPath ".env" -Value "OTEL_INGEST_TOKEN=$(New-HexSecret 32)"
-        Write-Host "Added a generated local-only OTLP ingestion credential to the ignored .env file."
+    $existingEnv = [System.Collections.Generic.List[string]]::new()
+    $existingEnv.AddRange([string[]](Get-Content -LiteralPath ".env"))
+    $configuredEnv = @{}
+    foreach ($line in $existingEnv) {
+        if ($line -match '^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$') {
+            $configuredEnv[$matches[1]] = $matches[2].Trim('"').Trim("'")
+        }
     }
+
+    $candidateSecrets = [ordered]@{
+        APP_SECRET_KEY = New-HexSecret 32
+        ENCRYPTION_KEY = New-FernetKey
+        POSTGRES_PASSWORD = New-HexSecret 24
+        FLAGSMITH_POSTGRES_PASSWORD = New-HexSecret 24
+        FLAGSMITH_DJANGO_SECRET_KEY = New-HexSecret 48
+        FLAGSMITH_WAREHOUSE_CREDENTIALS_SECRET = New-HexSecret 48
+        OTEL_INGEST_TOKEN = New-HexSecret 32
+    }
+    $resolvedSecrets = @{}
+    foreach ($entry in $candidateSecrets.GetEnumerator()) {
+        $existingValue = [string]$configuredEnv[$entry.Key]
+        $valid = -not [string]::IsNullOrWhiteSpace($existingValue) -and $existingValue -notmatch 'GENERATE_WITH_SETUP_PS1'
+        if ($entry.Key -eq "ENCRYPTION_KEY" -and $valid) {
+            $valid = $existingValue -match '^[A-Za-z0-9_-]{43}=$'
+        }
+        $resolvedSecrets[$entry.Key] = if ($valid) { $existingValue } else { [string]$entry.Value }
+    }
+
+    $seenKeys = @{}
+    $repairedLines = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in $existingEnv) {
+        $rewritten = $line
+        if ($line -match '^([A-Z0-9_]+)=(.*)$') {
+            $key = $matches[1]
+            $value = $matches[2]
+            $seenKeys[$key] = $true
+            if ($resolvedSecrets.ContainsKey($key) -and ($value -match 'GENERATE_WITH_SETUP_PS1' -or [string]::IsNullOrWhiteSpace($value))) {
+                $rewritten = "$key=$($resolvedSecrets[$key])"
+            } elseif ($key -eq "ENCRYPTION_KEY" -and $value -notmatch '^[A-Za-z0-9_-]{43}=$') {
+                $rewritten = "$key=$($resolvedSecrets[$key])"
+            } elseif ($key -eq "DATABASE_URL" -and $value -match 'GENERATE_WITH_SETUP_PS1') {
+                $rewritten = "$key=$($value.Replace('GENERATE_WITH_SETUP_PS1', $resolvedSecrets['POSTGRES_PASSWORD']))"
+            }
+        }
+        $repairedLines.Add($rewritten)
+    }
+    foreach ($key in $resolvedSecrets.Keys) {
+        if (-not $seenKeys.ContainsKey($key)) { $repairedLines.Add("$key=$($resolvedSecrets[$key])") }
+    }
+    if ($repairedLines -match 'GENERATE_WITH_SETUP_PS1') {
+        throw "A setup placeholder remains in .env. Existing configuration was preserved."
+    }
+    $destination = Join-Path $PSScriptRoot ".env"
+    $temporary = Join-Path $PSScriptRoot (".env." + [Guid]::NewGuid().ToString("N") + ".tmp")
+    try {
+        [IO.File]::WriteAllLines($temporary, [string[]]$repairedLines, [Text.UTF8Encoding]::new($false))
+        [IO.File]::Replace($temporary, $destination, $null)
+    } catch {
+        if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+        throw "Could not safely repair generated-only values in .env. Existing configuration was preserved. $($_.Exception.Message)"
+    }
+    Write-Host "Generated-only local secrets are present; existing valid values were preserved."
 }
 
 $configuredEnv = @{}

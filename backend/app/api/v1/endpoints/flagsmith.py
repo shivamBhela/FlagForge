@@ -41,7 +41,6 @@ router = APIRouter()
 
 
 @router.post("/organizations/{org_id}/test", response_model=FlagsmithTestConnectionResponse)
-@router.post("/test", response_model=FlagsmithTestConnectionResponse)
 async def test_flagsmith_connection(
     request: FlagsmithTestConnectionRequest,
     membership: Annotated[OrganizationMember, Depends(require_org_admin)],
@@ -266,7 +265,7 @@ async def delete_connection(
 async def test_saved_connection(
     org_id: uuid.UUID,
     conn_id: uuid.UUID,
-    membership: Annotated[OrganizationMember, Depends(require_org_member)],
+    membership: Annotated[OrganizationMember, Depends(require_org_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Tests reachability and credentials for an existing saved connection."""

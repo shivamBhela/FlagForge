@@ -2,6 +2,7 @@ import ast
 import io
 import os
 import re
+import stat
 import uuid
 import logging
 import urllib.parse
@@ -27,6 +28,8 @@ ARCHIVE_REDIRECT_HOSTS = {"github.com", "codeload.github.com", "api.github.com"}
 MAX_REPOSITORY_BYTES = 50 * 1024 * 1024  # 50 MB
 MAX_FILE_BYTES = 1024 * 1024  # 1 MB
 MAX_FILE_COUNT = 1000
+MAX_ARCHIVE_ENTRY_COUNT = 10000
+MAX_COMPRESSION_RATIO = 200
 SCANNABLE_EXTENSIONS = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
 IGNORED_DIR_NAMES = {
     ".git",
@@ -42,43 +45,140 @@ IGNORED_DIR_NAMES = {
     ".pytest_cache",
 }
 
-# Common JS/TS flag pattern expressions
-JS_FLAG_PATTERNS = [
-    # flagsmith.hasFeature("flag_key") or flags.isFeatureEnabled("flag_key")
-    (r"""(?:flagsmith|flags)\.(?:hasFeature|isFeatureEnabled|isEnabled)\(\s*['"]([^'"]+)['"]\s*\)""", 0.95),
-    # flagsmith.getValue("flag_key") or flagsmith.getFeatureValue("flag_key")
-    (r"""(?:flagsmith|flags)\.(?:getValue|getFeatureValue)\(\s*['"]([^'"]+)['"]\s*\)""", 0.95),
-    # useFlags(["flag_1", "flag_2"])
-    (r"""useFlags\(\s*\[([^\]]+)\]\s*\)""", 0.95),
-    # isFeatureEnabled("flag_key")
-    (r"""isFeatureEnabled\(\s*['"]([^'"]+)['"]\s*\)""", 0.95),
-    # featureFlags['flag_key'] or flags['flag_key']
-    (r"""(?:featureFlags|flags)\[\s*['"]([^'"]+)['"]\s*\]""", 0.90),
-]
 
-JS_DYNAMIC_PATTERNS = [
-    r"""(?:flagsmith|flags)\.(?:hasFeature|isFeatureEnabled|isEnabled|getValue|getFeatureValue)\(\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\)""",
-]
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Let the scanner validate each archive redirect before following it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def strip_comments_preserving_lines(content: str) -> str:
-    """Strips single-line and multi-line comments from JS/TS source code
+    """Blank JavaScript/TypeScript comments without touching quoted text."""
+    chars = list(content)
+    i = 0
+    quote: Optional[str] = None
+    while i < len(content):
+        ch = content[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            i += 1
+            continue
+        if ch == "/" and i + 1 < len(content) and content[i + 1] == "/":
+            end = content.find("\n", i + 2)
+            end = len(content) if end < 0 else end
+            for pos in range(i, end):
+                chars[pos] = " "
+            i = end
+            continue
+        if ch == "/" and i + 1 < len(content) and content[i + 1] == "*":
+            end = content.find("*/", i + 2)
+            end = len(content) if end < 0 else end + 2
+            for pos in range(i, end):
+                if content[pos] != "\n":
+                    chars[pos] = " "
+            i = end
+            continue
+        i += 1
+    return "".join(chars)
 
-    Preserves line count and character positions so line numbers match the original file.
-    """
-    def block_comment_replacer(match):
-        text = match.group(0)
-        newlines = text.count("\n")
-        return "\n" * newlines + " " * (len(text) - text.rfind("\n") - 1 if newlines > 0 else len(text))
 
-    def line_comment_replacer(match):
-        return " " * len(match.group(0))
+def _js_tokens(source: str) -> list[dict[str, Any]]:
+    """Tokenize the syntax needed by the scanner while preserving source locations."""
+    tokens: list[dict[str, Any]] = []
+    i = 0
+    line = 1
+    n = len(source)
+    while i < n:
+        ch = source[i]
+        if ch.isspace():
+            if ch == "\n":
+                line += 1
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and source[i + 1] == "/":
+            end = source.find("\n", i + 2)
+            i = n if end < 0 else end
+            continue
+        if ch == "/" and i + 1 < n and source[i + 1] == "*":
+            end = source.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+            line += source[i:end].count("\n")
+            i = end
+            continue
+        start, token_line = i, line
+        if ch in ("'", '"', "`"):
+            quote = ch
+            i += 1
+            while i < n:
+                if source[i] == "\\":
+                    if i + 1 < n and source[i + 1] == "\n":
+                        line += 1
+                    i += 2
+                    continue
+                if source[i] == quote:
+                    i += 1
+                    break
+                if source[i] == "\n":
+                    line += 1
+                i += 1
+            raw = source[start:i]
+            inner = raw[1:-1] if len(raw) >= 2 and raw[-1] == quote else raw[1:]
+            value = re.sub(r"\\([\\'\"`])", r"\1", inner)
+            tokens.append({"kind": "template" if quote == "`" else "string", "value": value, "line": token_line, "start": start, "end": i})
+            continue
+        if ch.isalpha() or ch in "_$":
+            i += 1
+            while i < n and (source[i].isalnum() or source[i] in "_$"):
+                i += 1
+            tokens.append({"kind": "identifier", "value": source[start:i], "line": token_line, "start": start, "end": i})
+            continue
+        if source.startswith("?.", i) or source.startswith("=>", i):
+            i += 2
+            tokens.append({"kind": "punct", "value": source[start:i], "line": token_line, "start": start, "end": i})
+            continue
+        i += 1
+        tokens.append({"kind": "punct", "value": ch, "line": token_line, "start": start, "end": i})
+    return tokens
 
-    # Strip multi-line comments
-    stripped = re.sub(r"/\*.*?\*/", block_comment_replacer, content, flags=re.DOTALL)
-    # Strip single-line comments
-    stripped = re.sub(r"//[^\n]*", line_comment_replacer, stripped)
-    return stripped
+
+def _matching_token(tokens: list[dict[str, Any]], opening: int, left: str, right: str) -> Optional[int]:
+    depth = 0
+    for index in range(opening, len(tokens)):
+        value = tokens[index]["value"]
+        if value == left:
+            depth += 1
+        elif value == right:
+            depth -= 1
+            if depth == 0:
+                return index
+    return None
+
+
+def _split_top_level(tokens: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    parts: list[list[dict[str, Any]]] = []
+    start = 0
+    depth = {"(": 0, "[": 0, "{": 0}
+    pairs = {")": "(", "]": "[", "}": "{"}
+    for index, token in enumerate(tokens):
+        value = token["value"]
+        if value in depth:
+            depth[value] += 1
+        elif value in pairs:
+            depth[pairs[value]] = max(0, depth[pairs[value]] - 1)
+        elif value == "," and not any(depth.values()):
+            parts.append(tokens[start:index])
+            start = index + 1
+    parts.append(tokens[start:])
+    return parts
 
 
 class CodeScanner:
@@ -87,6 +187,35 @@ class CodeScanner:
     def __init__(self, db: AsyncSession, organization_id: uuid.UUID):
         self.db = db
         self.organization_id = organization_id
+
+    @staticmethod
+    def validate_public_github_repository_url(repository_url: str) -> tuple[str, str]:
+        """Validate and return the owner/repository from a supported GitHub URL."""
+        try:
+            parsed = urllib.parse.urlsplit(repository_url)
+            port = parsed.port
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Repository URL is malformed.") from exc
+        if (
+            parsed.scheme != "https"
+            or parsed.hostname != "github.com"
+            or parsed.username
+            or parsed.password
+            or port not in (None, 443)
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("Repository URL must be an https://github.com/OWNER/REPOSITORY URL.")
+
+        path = parsed.path[:-1] if parsed.path.endswith("/") else parsed.path
+        parts = path.removeprefix("/").split("/")
+        if len(parts) != 2 or not all(parts):
+            raise ValueError("Repository URL must contain exactly an owner and repository path.")
+        owner, repo = (urllib.parse.unquote(part) for part in parts)
+        repo = repo.removesuffix(".git")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
+            raise ValueError("Repository URL contains an invalid owner or repository name.")
+        return owner, repo
 
     @staticmethod
     def fetch_public_github_zip(repository_url: str, ref: Optional[str] = None) -> bytes:
@@ -98,53 +227,78 @@ class CodeScanner:
         - Download size limit (50 MB)
         - Least-privilege GITHUB_TOKEN support
         """
-        parsed = urllib.parse.urlsplit(repository_url)
-        if parsed.scheme != "https" or parsed.hostname != "github.com" or parsed.username or parsed.password:
-            raise ValueError("Repository URL must be an https://github.com/OWNER/REPOSITORY URL.")
-
-        parts = [p for p in parsed.path.strip("/").split("/") if p]
-        if len(parts) not in (2, 3) or (len(parts) == 3 and parts[2] != ""):
-            raise ValueError("Repository URL must not contain extra path components or query parameters.")
-
-        owner = parts[0]
-        repo = parts[1].removesuffix(".git")
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
-            raise ValueError("Repository URL contains an invalid owner or repository name.")
+        owner, repo = CodeScanner.validate_public_github_repository_url(repository_url)
 
         target_ref = ref.strip() if ref and ref.strip() and ref.strip() != "HEAD" else "main"
-        url = f"https://api.github.com/repos/{owner}/{repo}/zipball/{target_ref}"
-        headers = {
+        if len(target_ref) > 255 or any(ord(char) < 32 or ord(char) == 127 for char in target_ref):
+            raise ValueError("Git reference is invalid or too long.")
+        url = (
+            f"https://api.github.com/repos/{urllib.parse.quote(owner, safe='')}/"
+            f"{urllib.parse.quote(repo, safe='')}/zipball/{urllib.parse.quote(target_ref, safe='')}"
+        )
+        base_headers = {
             "Accept": "application/vnd.github+json",
             "User-Agent": "FlagForge/0.1.0",
         }
         token = os.environ.get("GITHUB_TOKEN")
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-
-        req = urllib.request.Request(url, headers=headers)
+        current_url = url
+        opener = urllib.request.build_opener(_NoRedirectHandler())
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                final = urllib.parse.urlsplit(resp.geturl())
-                if final.scheme != "https" or final.hostname not in ARCHIVE_REDIRECT_HOSTS:
-                    raise ValueError("GitHub archive redirected to an unapproved host.")
+            for _ in range(6):
+                parsed_url = urllib.parse.urlsplit(current_url)
+                if (
+                    parsed_url.scheme != "https"
+                    or parsed_url.hostname not in ARCHIVE_REDIRECT_HOSTS
+                    or parsed_url.username
+                    or parsed_url.password
+                    or parsed_url.port not in (None, 443)
+                ):
+                    raise ValueError("GitHub archive redirected to an unapproved destination.")
+                headers = dict(base_headers)
+                # Never forward the user's token from the GitHub API to codeload.
+                if token and parsed_url.hostname == "api.github.com":
+                    headers["Authorization"] = f"Bearer {token}"
+                req = urllib.request.Request(current_url, headers=headers)
+                try:
+                    response = opener.open(req, timeout=30)
+                except urllib.error.HTTPError as exc:
+                    if exc.code in (301, 302, 303, 307, 308):
+                        location = exc.headers.get("Location")
+                        if not location:
+                            raise ValueError("GitHub archive redirect did not include a destination.") from exc
+                        next_url = urllib.parse.urljoin(current_url, location)
+                        next_parsed = urllib.parse.urlsplit(next_url)
+                        if (
+                            next_parsed.scheme != "https"
+                            or next_parsed.hostname not in ARCHIVE_REDIRECT_HOSTS
+                            or next_parsed.username
+                            or next_parsed.password
+                            or next_parsed.port not in (None, 443)
+                        ):
+                            raise ValueError("GitHub archive redirected to an unapproved destination.") from exc
+                        current_url = next_url
+                        continue
+                    if exc.code in (401, 403):
+                        raise ValueError("GitHub denied repository access. Private repositories require a valid GITHUB_TOKEN.") from exc
+                    if exc.code == 404:
+                        raise ValueError(f"GitHub repository {owner}/{repo} (ref: {target_ref}) was not found or is inaccessible.") from exc
+                    raise ValueError(f"GitHub archive request failed with HTTP {exc.code}.") from exc
 
-                length = int(resp.headers.get("Content-Length", "0") or "0")
-                if length > MAX_REPOSITORY_BYTES:
-                    raise ValueError(f"GitHub archive exceeds {MAX_REPOSITORY_BYTES // (1024 * 1024)} MB download limit.")
-
-                data = resp.read(MAX_REPOSITORY_BYTES + 1)
-                if len(data) > MAX_REPOSITORY_BYTES:
-                    raise ValueError(f"GitHub archive exceeds {MAX_REPOSITORY_BYTES // (1024 * 1024)} MB download limit.")
-                return data
-
-        except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403):
-                raise ValueError("GitHub denied repository access. Private repositories require a valid GITHUB_TOKEN.") from exc
-            if exc.code == 404:
-                raise ValueError(f"GitHub repository {owner}/{repo} (ref: {target_ref}) was not found or is inaccessible.") from exc
-            raise ValueError(f"GitHub archive request failed with HTTP {exc.code}.") from exc
+                with response:
+                    length_header = response.headers.get("Content-Length", "0") or "0"
+                    try:
+                        length = int(length_header)
+                    except ValueError as exc:
+                        raise ValueError("GitHub archive returned an invalid content length.") from exc
+                    if length < 0 or length > MAX_REPOSITORY_BYTES:
+                        raise ValueError(f"GitHub archive exceeds {MAX_REPOSITORY_BYTES // (1024 * 1024)} MB download limit.")
+                    data = response.read(MAX_REPOSITORY_BYTES + 1)
+                    if len(data) > MAX_REPOSITORY_BYTES:
+                        raise ValueError(f"GitHub archive exceeds {MAX_REPOSITORY_BYTES // (1024 * 1024)} MB download limit.")
+                    return data
+            raise ValueError("GitHub archive exceeded the redirect limit.")
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise ValueError(f"Could not download GitHub repository archive: {exc}") from exc
+            raise ValueError("Could not download GitHub repository archive due to a network error or timeout.") from exc
 
     @staticmethod
     def extract_source_files_from_zip(data: bytes) -> Dict[str, str]:
@@ -159,15 +313,18 @@ class CodeScanner:
         source_files: Dict[str, str] = {}
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                total_uncompressed = sum(info.file_size for info in archive.infolist())
+                entries = archive.infolist()
+                if len(entries) > MAX_ARCHIVE_ENTRY_COUNT:
+                    raise ValueError(f"Archive contains more than {MAX_ARCHIVE_ENTRY_COUNT} entries.")
+                total_uncompressed = sum(info.file_size for info in entries)
                 if total_uncompressed > MAX_REPOSITORY_BYTES:
                     raise ValueError(f"Expanded archive exceeds {MAX_REPOSITORY_BYTES // (1024 * 1024)} MB limit.")
 
                 file_count = 0
-                for info in archive.infolist():
+                for info in entries:
                     # Reject symlinks (mode attribute check)
                     mode = info.external_attr >> 16
-                    if (mode & 0o120000) == 0o120000:
+                    if stat.S_ISLNK(mode):
                         continue
 
                     member = PurePosixPath(info.filename)
@@ -189,28 +346,45 @@ class CodeScanner:
                         continue
 
                     if info.file_size > MAX_FILE_BYTES:
-                        continue
+                        raise ValueError(f"Source file {rel_path} exceeds the {MAX_FILE_BYTES // 1024} KB file limit.")
 
                     file_count += 1
                     if file_count > MAX_FILE_COUNT:
-                        logger.warning("Reached maximum file count limit (%d); halting archive extraction.", MAX_FILE_COUNT)
-                        break
+                        raise ValueError(f"Archive contains more than {MAX_FILE_COUNT} scannable source files.")
+
+                    if info.compress_size == 0 and info.file_size > 0:
+                        raise ValueError("Archive contains a suspicious compressed source entry.")
+                    if info.compress_size > 0 and info.file_size / info.compress_size > MAX_COMPRESSION_RATIO:
+                        raise ValueError("Archive source entry exceeds the compression-ratio limit.")
 
                     raw = archive.read(info)
                     try:
-                        content = raw.decode("utf-8")
+                        content = raw.decode("utf-8-sig")
                     except UnicodeDecodeError:
-                        try:
-                            content = raw.decode("latin-1")
-                        except Exception:
-                            continue
+                        continue
+                    if "\x00" in content:
+                        continue
 
                     source_files[rel_path] = content
 
-        except zipfile.BadZipFile as exc:
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, OSError) as exc:
             raise ValueError("The downloaded repository archive was not a valid ZIP file.") from exc
 
         return source_files
+
+    @staticmethod
+    def extract_archive_commit_sha(data: bytes) -> Optional[str]:
+        """Read the commit hash GitHub includes in its zipball root directory."""
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                for info in archive.infolist():
+                    first_component = PurePosixPath(info.filename).parts[0] if info.filename else ""
+                    match = re.search(r"-([0-9a-f]{7,40})$", first_component, flags=re.IGNORECASE)
+                    if match:
+                        return match.group(1).lower()
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError):
+            return None
+        return None
 
     def scan_python_content(self, content: str, file_path: str) -> List[Dict[str, Any]]:
         """Parses Python source using the native AST engine and extracts feature flag references.
@@ -225,6 +399,40 @@ class CodeScanner:
             return findings
 
         lines = content.splitlines()
+        client_names = {"flagsmith"}
+        constructor_names: set[str] = set()
+        function_aliases: set[str] = set()
+        for item in ast.walk(tree):
+            if isinstance(item, ast.Import):
+                for imported in item.names:
+                    if imported.name == "flagsmith" or imported.name.startswith("flagsmith."):
+                        client_names.add(imported.asname or imported.name.split(".")[0])
+            elif isinstance(item, ast.ImportFrom) and (item.module or "").startswith("flagsmith"):
+                for imported in item.names:
+                    alias = imported.asname or imported.name
+                    if imported.name in {"Flagsmith", "FlagsmithClient", "FlagsmithEnvironment"}:
+                        constructor_names.add(alias)
+                    elif imported.name in {"has_feature", "is_feature_enabled", "get_feature_value"}:
+                        function_aliases.add(alias)
+
+        def called_constructor(call: ast.Call) -> bool:
+            func = call.func
+            if isinstance(func, ast.Name):
+                return func.id in constructor_names
+            return (
+                isinstance(func, ast.Attribute)
+                and func.attr in {"Flagsmith", "FlagsmithClient", "FlagsmithEnvironment"}
+                and isinstance(func.value, ast.Name)
+                and func.value.id in client_names
+            )
+
+        for item in ast.walk(tree):
+            if isinstance(item, (ast.Assign, ast.AnnAssign)):
+                value = item.value
+                if not isinstance(value, ast.Call) or not called_constructor(value):
+                    continue
+                targets = item.targets if isinstance(item, ast.Assign) else [item.target]
+                client_names.update(target.id for target in targets if isinstance(target, ast.Name))
 
         class FlagVisitor(ast.NodeVisitor):
             def __init__(self):
@@ -249,26 +457,26 @@ class CodeScanner:
                 flag_key = None
                 confidence = 1.0
 
-                # 1. flagsmith.has_feature("flag_key") or flags.is_enabled("flag_key")
                 if isinstance(node.func, ast.Attribute):
                     attr_name = node.func.attr
-                    if attr_name in ("has_feature", "is_feature_enabled", "is_enabled", "get_feature_value", "feature_state"):
+                    if (
+                        attr_name in {"has_feature", "is_feature_enabled", "is_enabled", "get_feature_value", "feature_state"}
+                        and isinstance(node.func.value, ast.Name)
+                        and node.func.value.id in client_names
+                    ):
                         if node.args:
                             arg0 = node.args[0]
                             if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
                                 flag_key = arg0.value
-                            elif isinstance(arg0, ast.Name):
-                                flag_key = None
+                            else:
                                 confidence = 0.5
-                # 2. is_feature_enabled("flag_key")
                 elif isinstance(node.func, ast.Name):
-                    if node.func.id in ("is_feature_enabled", "has_feature", "is_enabled"):
+                    if node.func.id in function_aliases:
                         if node.args:
                             arg0 = node.args[0]
                             if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
                                 flag_key = arg0.value
-                            elif isinstance(arg0, ast.Name):
-                                flag_key = None
+                            else:
                                 confidence = 0.5
 
                 if flag_key is not None or confidence < 1.0:
@@ -290,65 +498,162 @@ class CodeScanner:
         return findings
 
     def scan_regex_content(self, content: str, file_path: str) -> List[Dict[str, Any]]:
-        """Lexical and pattern-based flag reference detection for TypeScript and JavaScript.
+        """Detect supported JavaScript/TypeScript SDK calls from tokens, not line regexes."""
+        tokens = _js_tokens(content)
+        if not tokens:
+            return []
+        lines = content.splitlines()
+        findings: list[dict[str, Any]] = []
+        receivers = {"flagsmith"}
+        constructors: set[str] = set()
+        direct_functions: set[str] = set()
+        hooks: set[str] = set()
 
-        Strips comments first to prevent false positives in commented-out blocks.
-        """
-        findings = []
-        clean_content = strip_comments_preserving_lines(content)
-        lines = clean_content.splitlines()
-
-        for line_idx, line in enumerate(lines, start=1):
-            if not line.strip():
+        for index, token in enumerate(tokens):
+            if token["value"] != "import":
                 continue
+            end = index + 1
+            while end < len(tokens) and tokens[end]["value"] not in {";", "from"}:
+                end += 1
+            if end >= len(tokens) or tokens[end]["value"] != "from" or end + 1 >= len(tokens):
+                continue
+            module = tokens[end + 1]
+            if module["kind"] != "string" or "flagsmith" not in module["value"].lower():
+                continue
+            clause = tokens[index + 1:end]
+            brace_at = next((i for i, item in enumerate(clause) if item["value"] == "{"), len(clause))
+            default_clause = clause[:brace_at]
+            names = [item["value"] for item in default_clause if item["kind"] == "identifier" and item["value"] not in {"as", "type"}]
+            if len(names) == 1:
+                receivers.add(names[0])
+            elif len(names) >= 2 and names[0] == "*":
+                receivers.add(names[-1])
+            if brace_at < len(clause):
+                close = next((i for i in range(brace_at + 1, len(clause)) if clause[i]["value"] == "}"), len(clause))
+                for specifier in _split_top_level(clause[brace_at + 1:close]):
+                    specifier_names = [item["value"] for item in specifier if item["kind"] == "identifier" and item["value"] != "as"]
+                    if not specifier_names:
+                        continue
+                    original, alias = specifier_names[0], specifier_names[-1]
+                    if original in {"Flagsmith", "FlagsmithClient", "FlagsmithEnvironment", "createFlagsmithClient"}:
+                        constructors.add(alias)
+                    elif original == "useFlags":
+                        hooks.add(alias)
+                    elif original in {"hasFeature", "isFeatureEnabled", "isEnabled", "getFeatureValue", "getValue"}:
+                        direct_functions.add(alias)
 
-            # Check known JS/TS flag call patterns
-            for pat, conf in JS_FLAG_PATTERNS:
-                matches = re.finditer(pat, line)
-                for m in matches:
-                    raw_flags = m.group(1)
-                    # Handle multiple flags inside array (e.g. useFlags(["a", "b"]))
-                    if "," in raw_flags:
-                        for part in raw_flags.split(","):
-                            clean_part = part.strip().strip("'\"")
-                            if clean_part:
-                                findings.append({
-                                    "flag_key": clean_part,
-                                    "file_path": file_path,
-                                    "line_number": line_idx,
-                                    "symbol_name": "component_scope",
-                                    "parser_confidence": conf,
-                                    "evidence_snippet": line.strip(),
-                                })
+        # Resolve ordinary client aliases and clients instantiated from imported SDK constructors.
+        for index in range(len(tokens) - 3):
+            if tokens[index]["value"] not in {"const", "let", "var"} or tokens[index + 1]["kind"] != "identifier":
+                continue
+            name = tokens[index + 1]["value"]
+            cursor = index + 2
+            while cursor < len(tokens) and tokens[cursor]["value"] not in {"=", ";", "{"}:
+                cursor += 1
+            if cursor >= len(tokens) or tokens[cursor]["value"] != "=":
+                continue
+            rhs = cursor + 1
+            if rhs < len(tokens) and tokens[rhs]["value"] == "new":
+                rhs += 1
+            if rhs < len(tokens) and (tokens[rhs]["value"] in receivers or tokens[rhs]["value"] in constructors):
+                receivers.add(name)
+
+        def current_scope(open_index: int, previous: str) -> str:
+            boundary = 0
+            for j in range(open_index - 1, -1, -1):
+                if tokens[j]["value"] in {";", "{", "}"}:
+                    boundary = j + 1
+                    break
+            prefix = tokens[boundary:open_index]
+            for j, item in enumerate(prefix):
+                if item["value"] in {"function", "class"} and j + 1 < len(prefix):
+                    if prefix[j + 1]["kind"] == "identifier":
+                        return prefix[j + 1]["value"]
+            for j, item in enumerate(prefix):
+                if item["value"] == "=>":
+                    for k in range(j - 1, 0, -1):
+                        if prefix[k]["value"] == "=" and prefix[k - 1]["kind"] == "identifier":
+                            return prefix[k - 1]["value"]
+            if prefix and prefix[-1]["value"] == ")":
+                depth = 0
+                for j in range(len(prefix) - 1, -1, -1):
+                    if prefix[j]["value"] == ")":
+                        depth += 1
+                    elif prefix[j]["value"] == "(":
+                        depth -= 1
+                        if depth == 0 and j > 0:
+                            candidate = prefix[j - 1]["value"]
+                            if candidate not in {"if", "for", "while", "switch", "catch", "with"}:
+                                return candidate
+            return previous
+
+        def emit(key: Optional[str], line_number: int, confidence: float, scope: str) -> None:
+            snippet = lines[line_number - 1].strip() if 0 < line_number <= len(lines) else ""
+            findings.append({
+                "flag_key": key or "[dynamic_reference]",
+                "file_path": file_path,
+                "line_number": line_number,
+                "symbol_name": scope,
+                "parser_confidence": confidence,
+                "evidence_snippet": snippet,
+            })
+
+        def scan_call(open_index: int, call_line: int, scope: str, is_hook: bool) -> None:
+            close = _matching_token(tokens, open_index, "(", ")")
+            args = _split_top_level(tokens[open_index + 1:close if close is not None else len(tokens)])
+            first = args[0] if args else []
+            if not first:
+                return
+            if is_hook and first[0]["value"] == "[" and first[-1]["value"] == "]":
+                dynamic = False
+                for element in _split_top_level(first[1:-1]):
+                    if not element:
+                        continue
+                    if len(element) == 1 and element[0]["kind"] == "string":
+                        emit(element[0]["value"], element[0]["line"], 0.95, scope)
+                    elif len(element) == 1 and element[0]["kind"] == "template" and "${" not in element[0]["value"]:
+                        emit(element[0]["value"], element[0]["line"], 0.95, scope)
                     else:
-                        clean_flag = raw_flags.strip().strip("'\"")
-                        if clean_flag:
-                            findings.append({
-                                "flag_key": clean_flag,
-                                "file_path": file_path,
-                                "line_number": line_idx,
-                                "symbol_name": "component_scope",
-                                "parser_confidence": conf,
-                                "evidence_snippet": line.strip(),
-                            })
+                        dynamic = True
+                if dynamic:
+                    emit(None, call_line, 0.45, scope)
+                return
+            if len(first) == 1 and first[0]["kind"] == "string":
+                emit(first[0]["value"], first[0]["line"], 0.95, scope)
+            elif len(first) == 1 and first[0]["kind"] == "template" and "${" not in first[0]["value"]:
+                emit(first[0]["value"], first[0]["line"], 0.95, scope)
+            else:
+                emit(None, call_line, 0.45, scope)
 
-            # Check dynamic references
-            for pat in JS_DYNAMIC_PATTERNS:
-                matches = re.finditer(pat, line)
-                for m in matches:
-                    arg_name = m.group(1)
-                    if arg_name not in ("true", "false", "null", "undefined") and not re.search(r"""['"]""", line[m.start():m.end()]):
-                        # Only record if not already captured by static pattern on same line
-                        if not any(f["line_number"] == line_idx and f["flag_key"] != "[dynamic_reference]" for f in findings):
-                            findings.append({
-                                "flag_key": "[dynamic_reference]",
-                                "file_path": file_path,
-                                "line_number": line_idx,
-                                "symbol_name": "component_scope",
-                                "parser_confidence": 0.50,
-                                "evidence_snippet": line.strip(),
-                            })
-
+        scopes = ["module_scope"]
+        for index, token in enumerate(tokens):
+            value = token["value"]
+            if value == "{":
+                scopes.append(current_scope(index, scopes[-1]))
+                continue
+            if value == "}":
+                if len(scopes) > 1:
+                    scopes.pop()
+                continue
+            method = None
+            opening = None
+            is_hook = False
+            if token["kind"] == "identifier" and index + 1 < len(tokens) and tokens[index + 1]["value"] == "(":
+                if value in hooks:
+                    method, opening, is_hook = value, index + 1, True
+                elif value in direct_functions and (index == 0 or tokens[index - 1]["value"] not in {".", "?."}):
+                    method, opening = value, index + 1
+            if token["kind"] == "identifier" and index + 3 < len(tokens):
+                if (
+                    value in receivers
+                    and tokens[index + 1]["value"] in {".", "?."}
+                    and tokens[index + 2]["kind"] == "identifier"
+                    and tokens[index + 2]["value"] in {"hasFeature", "isFeatureEnabled", "isEnabled", "getFeatureValue", "getValue"}
+                    and tokens[index + 3]["value"] == "("
+                ):
+                    method, opening = tokens[index + 2]["value"], index + 3
+            if opening is not None:
+                scan_call(opening, token["line"], scopes[-1], is_hook)
         return findings
 
     async def execute_scan(
@@ -377,11 +682,12 @@ class CodeScanner:
         if not repo:
             raise ValueError(f"Repository {repository_id} not found in this organization.")
 
+        target_branch = branch or repo.default_branch or "main"
         scan = Scan(
             organization_id=self.organization_id,
             repository_id=repository_id,
             commit_sha=commit_sha,
-            branch=branch,
+            branch=target_branch,
             background_job_id=background_job_id,
             status=ScanStatus.RUNNING,
         )
@@ -401,9 +707,12 @@ class CodeScanner:
                 files_to_scan = custom_files
             else:
                 # Real repository archive download
-                target_ref = commit_sha if commit_sha and commit_sha != "HEAD" else (branch or repo.default_branch or "main")
+                target_ref = commit_sha if commit_sha and commit_sha != "HEAD" else target_branch
                 zip_data = self.fetch_public_github_zip(repo.repo_url, ref=target_ref)
                 files_to_scan = self.extract_source_files_from_zip(zip_data)
+                archive_sha = self.extract_archive_commit_sha(zip_data)
+                if archive_sha:
+                    scan.commit_sha = archive_sha
                 if not files_to_scan:
                     raise ValueError(f"No scannable source code files (.py, .ts, .tsx, .js) found in repository {repo.name}.")
 
@@ -440,14 +749,26 @@ class CodeScanner:
             scan.status = ScanStatus.COMPLETED
             await self.db.commit()
             await self.db.refresh(scan)
+            try:
+                from app.services.dependency_engine import DependencyEngine
+
+                await DependencyEngine(self.db, self.organization_id).build_inferred_graph_from_references()
+            except Exception:
+                logger.exception("Scan completed but dependency graph rebuild failed", extra={"scan_id": str(scan.id)})
             return scan
 
         except Exception as e:
+            scan_id = scan.id
             await self.db.rollback()
             logger.error(f"Scan failed for repo {repository_id}: {e}", exc_info=True)
-            scan.status = ScanStatus.FAILED
-            scan.error_message = str(e)
-            self.db.add(scan)
+            failed_scan = (await self.db.execute(select(Scan).where(
+                Scan.id == scan_id,
+                Scan.organization_id == self.organization_id,
+            ))).scalar_one_or_none()
+            if failed_scan is None:
+                raise
+            failed_scan.status = ScanStatus.FAILED
+            failed_scan.error_message = str(e)[:2000]
             await self.db.commit()
-            await self.db.refresh(scan)
-            return scan
+            await self.db.refresh(failed_scan)
+            return failed_scan

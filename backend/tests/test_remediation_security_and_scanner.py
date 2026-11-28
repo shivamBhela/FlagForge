@@ -100,23 +100,23 @@ def test_scanner_repo_idor_prevention(client):
     # Bob (Org B) attempts to trigger scan on Org A's repository using Org B's org_id
     res_idor = client.post(
         f"/api/v1/organizations/{org_b}/repositories/{repo_a}/scan",
-        json={"commit_sha": "abc", "branch": "main", "custom_files": {"app.ts": 'flagsmith.hasFeature("test");'}},
+        json={"commit_sha": "abc", "branch": "main"},
         headers=headers_b,
     )
     assert res_idor.status_code == 404
     assert "not found" in res_idor.json()["detail"].lower()
 
 
-def test_flagsmith_test_endpoint_requires_auth_and_admin(client):
-    """Validates that /api/v1/flagsmith/test and /organizations/{org_id}/test require auth and admin role."""
+def test_flagsmith_test_endpoint_is_scoped_and_requires_auth_and_admin(client):
+    """The removed unscoped route stays absent and its scoped replacement is admin-only."""
     test_payload = {
         "api_url": "https://api.flagsmith.com/api/v1",
         "token": "valid-token-format-1234",
         "connection_type": "CLOUD",
     }
-    # Unauthenticated must return 401
+    # The ambiguous unscoped route is not registered.
     res_unauth = client.post("/api/v1/flagsmith/test", json=test_payload)
-    assert res_unauth.status_code in (401, 422)
+    assert res_unauth.status_code == 404
 
     # Register admin and regular user
     client.post("/api/v1/auth/register", json={"email": "admin@sec-corp.io", "password": "Password123!", "full_name": "Admin User"})
@@ -135,6 +135,23 @@ def test_flagsmith_test_endpoint_requires_auth_and_admin(client):
         assert res_test.status_code == 200
         assert res_test.json()["ok"] is True
         assert res_test.json()["projects_count"] == 2
+
+    viewer = client.post("/api/v1/auth/register", json={
+        "email": "viewer@sec-corp.io", "password": "Password123!", "full_name": "Viewer User"
+    })
+    assert viewer.status_code == 201
+    viewer_headers = {"Authorization": "Bearer " + client.post("/api/v1/auth/login", json={
+        "email": "viewer@sec-corp.io", "password": "Password123!"
+    }).json()["access_token"]}
+    assert client.post(f"/api/v1/organizations/{org_id}/members", json={
+        "email": "viewer@sec-corp.io", "role": "VIEWER"
+    }, headers=headers_admin).status_code == 201
+    denied = client.post(
+        f"/api/v1/flagsmith/organizations/{org_id}/test",
+        json=test_payload,
+        headers=viewer_headers,
+    )
+    assert denied.status_code == 403
 
 
 def test_guardian_policy_numerical_validations(client):
@@ -189,6 +206,61 @@ def test_guardian_policy_numerical_validations(client):
         headers=headers,
     )
     assert res_valid.status_code == 200
+
+
+def test_viewer_guardian_reads_do_not_persist_policy_or_risk(client):
+    """Viewer risk previews remain read-only, including default-policy lookup."""
+    admin_email = "guardian-readonly-admin@policy.io"
+    viewer_email = "guardian-readonly-viewer@policy.io"
+    assert client.post("/api/v1/auth/register", json={
+        "email": admin_email, "password": "Password123!", "full_name": "Guardian Admin"
+    }).status_code == 201
+    admin_token = client.post("/api/v1/auth/login", json={
+        "email": admin_email, "password": "Password123!"
+    }).json()["access_token"]
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    org_id = client.post(
+        "/api/v1/organizations",
+        json={"name": "Guardian Read Only Org"},
+        headers=admin_headers,
+    ).json()["id"]
+
+    assert client.post("/api/v1/auth/register", json={
+        "email": viewer_email, "password": "Password123!", "full_name": "Guardian Viewer"
+    }).status_code == 201
+    viewer_token = client.post("/api/v1/auth/login", json={
+        "email": viewer_email, "password": "Password123!"
+    }).json()["access_token"]
+    viewer_headers = {"Authorization": f"Bearer {viewer_token}"}
+    assert client.post(
+        f"/api/v1/organizations/{org_id}/members",
+        json={"email": viewer_email, "role": "VIEWER"},
+        headers=admin_headers,
+    ).status_code == 201
+
+    policy_url = f"/api/v1/organizations/{org_id}/policy"
+    initial_policy = client.get(policy_url, headers=viewer_headers)
+    assert initial_policy.status_code == 200
+    assert initial_policy.json()["id"] is None
+    assert client.put(policy_url, json={"mode": "MONITOR"}, headers=viewer_headers).status_code == 403
+
+    preview = client.post(
+        f"/api/v1/organizations/{org_id}/guardian/evaluate",
+        params={"flag_key": "viewer_preview_only", "environment_name": "staging"},
+        headers=viewer_headers,
+    )
+    assert preview.status_code == 200
+    assert preview.json()["id"]
+
+    explanation = client.get(
+        f"/api/v1/organizations/{org_id}/incidents/explain",
+        params={"flag_key": "viewer_preview_only", "environment_name": "staging"},
+        headers=viewer_headers,
+    )
+    assert explanation.status_code == 200
+    assert explanation.json()["risk_score"] is None
+    assert all(item["source"] != "tenant_risk_assessments" for item in explanation.json()["evidence"])
+    assert client.get(policy_url, headers=admin_headers).json()["id"] is None
 
 
 def test_dependency_engine_service_inference_and_idempotence():

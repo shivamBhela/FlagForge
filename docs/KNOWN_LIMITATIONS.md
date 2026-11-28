@@ -5,7 +5,7 @@ This report separates live local verification from mocked, synthetic and unavail
 ## High
 
 - **Production deployment hardening is incomplete.** This Compose stack is local-development oriented. Public TLS/ingress, production recovery procedures beyond the isolated restore drill, high availability, key rotation/expiry procedures and an independent security review have not been verified. Do not expose this stack publicly.
-- **FlagForge's application PR workflow is unverified.** The repository branch `completion/final-readiness` is published, and draft PR [#1](https://github.com/shivamBhela/FlagForge/pull/1) is open against `main`. This is repository publication evidence, not a live test of FlagForge's own cleanup-to-PR workflow, which remains mock-tested only.
+- **FlagForge's application PR workflow is unverified.** Repository branch/PR publication does not prove the application's own cleanup-to-PR workflow, which remains mock-tested only. See the final readiness report for the current canonical repository PR.
 
 ## Medium
 
@@ -32,6 +32,6 @@ This report separates live local verification from mocked, synthetic and unavail
 - Flagsmith webhook delivery retries and outage recovery behavior.
 - Public TLS, production recovery procedures beyond the isolated drill, multi-node deployment, production load and independent penetration testing.
 
-## Latest local verification note (2026-11-28)
+## Latest local verification note (2026-11-28, `fix/flagforge-final-hardening`)
 
-The Full Compose health check passed after a temporary Docker Desktop/WSL engine stall was recovered by restarting Docker Desktop. Ten long-running services were healthy, both migration jobs exited 0, and Alembic current/head were `009_encrypt_webhook_secrets`. Backend pytest (46), CLI pytest (12), frontend lint, TypeScript, production build (20 routes), npm audit (0 vulnerabilities), and headed Playwright (1 passed, 19.8s test / 25.6s total) passed. The current monitor view has no telemetry windows. Local synthetic Chaos output is not provider mutation or customer telemetry. An isolated backup/restore drill for both PostgreSQL databases passed in temporary tmpfs-backed instances; existing named volumes remained untouched. See the [local evidence index](../artifacts/evidence/EVIDENCE_INDEX.md) and [no-voice demo shot list](../artifacts/demo/VIDEO_SHOTLIST.md); both artifacts are ignored by Git and remain local.
+The fresh final-hardening run passed backend pytest (67 in 53.42s), CLI unittest (12), setup-helper tests (3 passed, 1 Windows symlink test skipped), frontend lint and TypeScript, production build (20 routes), npm audit (0 vulnerabilities), Docker Compose validation, and headed Chromium Playwright (1 passed in 14.2s; 15.9s total). Full Compose health reported 10/10 long-running services healthy; both migration jobs exited 0; Alembic current/head is `010_nullable_rollout_velocity`. Browser console/page errors, HTTP 5xx and unexpected failed requests were absent. The browser Monitor was empty. Chaos output is synthetic and is not provider mutation or customer telemetry. Earlier local Staging Flagsmith sync/webhook and isolated backup/restore checks are historical, not rerun in this pass. Playwright artifacts are local and ignored by Git.

@@ -1,20 +1,18 @@
 # FlagForge Final Implementation and QA Report
 
 **Assessment date:** 2026-11-28
-**Repository:** `shivamBhela/FlagForge` (local branch `completion/final-readiness`)
-**Assessment:** Local prototype. Fresh verification on 2026-11-28: all ten long-running Compose services healthy, both migration jobs exited 0, Alembic current/head match `009_encrypt_webhook_secrets`, backend pytest 46 passed, CLI pytest 12 passed, frontend lint/type/build and npm audit passed, and headed Playwright passed (1 test, 19.8 seconds; 25.6 seconds total). Docker Desktop/WSL briefly stalled during manual QA; restarting the engine recovered the same stack and preserved named volumes. A fresh local Flagsmith sign-in was rejected earlier; this pass did not reconnect or synchronize a provider. Earlier isolated Staging sync/webhook results are historical evidence only. There is no public deployment. This project is not production-ready.
+**Repository:** `shivamBhela/FlagForge` (local branch `fix/flagforge-final-hardening`; publication status is added after GitHub verifies the push)
+**Assessment:** Local prototype. Fresh final-hardening verification on 2026-11-28: backend pytest 67 passed in 53.42s, CLI unittest 12 passed, setup-helper tests 3 passed/1 platform-specific skip, frontend lint and TypeScript passed, Next.js production build generated 20 routes, npm audit reported zero vulnerabilities, and headed Playwright passed (1 test, 14.2 seconds; 15.9 seconds total). All ten long-running Compose services were healthy; both migration jobs exited 0; Alembic current/head is `010_nullable_rollout_velocity`. The browser workflow used synthetic QA data and did not connect or synchronize Flagsmith; the current Monitor view had no telemetry windows. Earlier isolated Staging provider tests are historical. There is no public deployment. This project is not production-ready.
 
 Statuses mean: **PASS** directly tested; **PARTIAL** functionality or evidence is incomplete; **BLOCKED** a concrete dependency prevents verification; **NOT IMPLEMENTED** missing; **NOT VERIFIED** insufficient evidence.
 
 ## 1. Executive summary
 
-FlagForge has working dashboard/backend capabilities and a Python companion CLI that delegates supported Flagsmith operations to the official CLI. The latest 2026-11-28 verification passed backend pytest (46), CLI pytest (12), frontend lint, TypeScript, production build (20 routes), npm audit (zero vulnerabilities), and headed Playwright (1 workflow, 19.8 seconds; 25.6 seconds total). Browser QA covered invalid-form validation, registration/login, organization/project/environment creation, reload persistence, all 18 route experiences, synthetic Staging Chaos, flag/scanner search, dependency-map refresh, Staging monitoring, Guardian safety output, incident empty states, cleanup draft preview, integration validation, 390px layout and logout/login. No JavaScript page errors, HTTP 5xx or unexpected failed requests were observed. All ten long-running Compose services were healthy, both migration jobs exited 0, and Alembic current/head match `009_encrypt_webhook_secrets`. Docker Desktop/WSL stalled briefly during manual QA; restarting the engine recovered the same stack with named volumes preserved. Earlier local Flagsmith API/sync/webhook tests used self-hosted Flagsmith; fresh live authentication/synchronization were not verified in this run. Chaos Lab results are synthetic and demo telemetry is not customer traffic. No public deployment or URL exists. The project is not production-ready.
+Fresh local QA on the final-hardening branch passed backend pytest (67 in 53.42s), CLI unittest (12), setup-helper tests (3 passed with 1 platform-specific skip), frontend lint and TypeScript, Next.js production build (20 routes), npm audit (zero vulnerabilities), and headed Playwright (1 workflow, 14.2 seconds; 15.9 seconds total). Browser QA covered validation, registration/login/logout, organization/project/environment creation, reload persistence, 18 route experiences, synthetic Staging Chaos, search/filters, dependency graph refresh, empty monitoring/incident states, Guardian advisory, cleanup preview, integration form validation, and a 390px mobile layout. No browser console/page errors, HTTP 5xx or unexpected failed requests were observed. All ten long-running Compose services were healthy, both migration jobs exited 0, and Alembic current/head is `010_nullable_rollout_velocity`. Fresh live Flagsmith authentication/synchronization and telemetry in the current monitor were not verified; prior Staging provider tests and demo-app telemetry are historical. Chaos Lab data is synthetic. No public deployment or URL exists. This project is not production-ready.
 
-## Completion estimate
+## Current acceptance status
 
-**Local interactive demo readiness: 90% (9/10 areas).** Docker/migrations, auth and persistence, org/project/environments, navigation/routes, scanner/dependency graph, Risk/Guardian, synthetic Chaos safety, Monitor/incidents, and Cleanup preview passed. A fresh Flagsmith Management API connection is blocked, so live provider discovery/sync is the remaining interactive demo gap. This local-demo measure does not assess production readiness.
-
-**Recalculated local QA checklist: 77.1% (18.5/24 points).** Each of the following 24 categories is equally weighted: PASS = 1, PARTIAL = 0.5, BLOCKED = 0. Current tally is 16 PASS, 5 PARTIAL, and 3 BLOCKED (no NOT IMPLEMENTED category). This is an explicit local QA completion measure, not a competition judging result or production-readiness score.
+The checklist below summarizes test coverage and limits. No aggregate readiness percentage is reported; a percentage would imply more precision than the evidence supports.
 
 | # | Acceptance area | Status | Evidence / limitation |
 | --- | --- | --- | --- |
@@ -23,10 +21,10 @@ FlagForge has working dashboard/backend capabilities and a Python companion CLI 
 | 3 | RBAC | PASS | Backend authorization tests |
 | 4 | Cross-tenant isolation | PASS | Backend tenant-boundary tests |
 | 5 | Database CRUD and persistence | PASS | Backend/browser CRUD and reload persistence |
-| 6 | Fresh Flagsmith Management API authentication/discovery | BLOCKED | No connected instance in latest run; fresh live credentials were not supplied locally |
+| 6 | Fresh Flagsmith Management API authentication/discovery | NOT VERIFIED | No connected instance in latest run; no fresh provider request was made |
 | 7 | Flagsmith synchronization and change detection | PARTIAL | Historical isolated Staging sync/change detection passed; not repeated in latest run |
 | 8 | Signed Flagsmith webhooks | PARTIAL | Historical isolated Staging webhook passed; no fresh delivery in latest run |
-| 9 | Scanner | PASS | Unit tests and local/public read-only scan evidence |
+| 9 | Scanner | PASS (automated) | Fresh backend scanner/security regressions passed; broad precision/recall and private repository authorization remain unverified |
 | 10 | Dependency graph | PASS | Source-backed graph and headed UI refresh |
 | 11 | Chaos Lab safety | PASS | Synthetic Staging-only run; Production remained locked; no load/provider mutation |
 | 12 | OpenTelemetry monitoring | PARTIAL | Earlier ingestion path verified; current Monitor has zero telemetry windows |
@@ -34,14 +32,14 @@ FlagForge has working dashboard/backend capabilities and a Python companion CLI 
 | 14 | Release Guardian | PARTIAL | Advisory/manual approval works; provider rollback remains safely disabled |
 | 15 | Cleanup Studio | PARTIAL | Suggestions/draft preview exercised; source patch and app-owned PR flow not verified |
 | 16 | Background workers and recovery | PASS | Worker recovery script and current worker health |
-| 17 | Docker services and migrations | PASS | 10 healthy long-running services; migrations exited 0; current/head match |
-| 18 | Isolated backup/restore | PASS | Both databases restored in temporary tmpfs-backed PostgreSQL; existing volumes untouched |
-| 19 | Frontend quality checks | PASS | Lint, TypeScript, production build and npm audit passed |
-| 20 | Browser routes and workflows | PASS | Headed Playwright, 18 routes and real local workflows |
+| 17 | Docker services and migrations | PASS | Fresh Full profile: 10 healthy long-running services; both migration jobs exited 0; Alembic current/head `010_nullable_rollout_velocity` |
+| 18 | Isolated backup/restore | Historical pass | Earlier isolated tmpfs-backed restore of both databases passed; not repeated in this branch's final run |
+| 19 | Frontend quality checks | PASS | Fresh lint and TypeScript passed; production build generated 20 routes; npm audit reported zero vulnerabilities |
+| 20 | Browser routes and workflows | PASS | Headed Playwright passed in 14.2s (15.9s total), covering 18 routes and local QA workflows |
 | 21 | Responsive mobile layout | PASS | 390px viewport checked for horizontal overflow |
 | 22 | Companion CLI local workflows | PASS | 12 tests plus help, doctor, scan, dependencies and report commands |
-| 23 | Live CLI environment comparison | BLOCKED | Provider comparison tests are mocked; no valid Development/Staging keys entered locally |
-| 24 | GitHub publication and hosted CI | PASS | Remote SHA verified; Actions run 46136196032 succeeded; PR remains open/draft |
+| 23 | Live CLI environment comparison | NOT VERIFIED | Provider comparison tests use mocked responses; no live Development/Staging keys were entered |
+| 24 | GitHub publication and hosted CI | PENDING | Verify current branch push, canonical PR, and Actions results before recording publication |
 
 ## 2. What was already present
 
@@ -112,25 +110,24 @@ FlagForge has working dashboard/backend capabilities and a Python companion CLI 
 
 - **PASS:** Dashboard cleanup suggestions/preview were inspected in the earlier browser run; no destructive cleanup was triggered.
 - **PARTIAL:** CLI `cleanup preview` is now the documented command and is preview-only; it currently returns no candidates without sufficient provider comparison.
-- **PASS (repository publication):** `completion/final-readiness` is published to the verified remote, and draft PR [#1](https://github.com/shivamBhela/FlagForge/pull/1) is open against `main`, unmerged. The application's own cleanup-to-PR workflow remains unverified and the companion CLI does not create PRs.
+- **PENDING (repository publication):** Publish and verify the final-hardening branch and canonical draft PR before recording current GitHub evidence. The application's own cleanup-to-PR workflow remains unverified and the companion CLI does not create PRs.
 - **NOT IMPLEMENTED:** CLI `github pr` deliberately does not create a branch or PR; it directs users to the dashboard workflow.
 
 ## 12. Flagsmith integration verification
 
 - **PASS:** Read-only official CLI evaluate against local Flagsmith returned a response without exposing the environment key.
-- **PASS (prior verified run):** A real Staging test flag was discovered/synchronized and a subsequent provider-side change detected; repeat sync was idempotent. Development/Production were not changed. A signed Staging test webhook was processed and the flag restored disabled afterward; the temporary webhook/test secret were removed.
-- **PARTIAL:** Prior Staging-only discovery/sync/webhook evidence remains the latest live Flagsmith verification. Current headed FlagForge E2E used the Compose/PostgreSQL stack and an unconfigured integration state; it did not call a provider. A single local Flagsmith login attempt with the supplied account was rejected, so no new live sync was attempted. Provider retry/outage handling remains unverified.
-- **NOT VERIFIED:** A new live discovery/sync/change-detection round trip in the current completion pass; the account supplied did not authenticate to the local Flagsmith UI.
+- **Historical pass:** A real Staging test flag was discovered/synchronized and a subsequent provider-side change detected; repeat sync was idempotent. Development/Production were not changed. A signed Staging test webhook was processed and the flag restored disabled afterward; the temporary webhook/test secret were removed.
+- **PARTIAL (historical live evidence only):** Earlier Staging-only discovery/sync/webhook evidence remains the latest provider verification. Current headed FlagForge E2E used the Compose/PostgreSQL stack and an unconfigured integration state; it did not call a provider. Provider retry/outage handling remains unverified.
+- **NOT VERIFIED:** A fresh live discovery/sync/change-detection round trip on the final-hardening branch; current QA made no provider request.
 
 ## 13. Dashboard and backend status
 
-- **PASS (fresh Compose browser run, 2026-11-28):** Headed Playwright passed its end-to-end workflow in 19.8 seconds (25.6 seconds total). Invalid form validation, registration/login, org/project/environment mutations, session reload, 18 route experiences, synthetic Chaos, flag/scanner search, dependency-map refresh, Staging monitoring refresh, Guardian advisory output, incident empty states, cleanup draft preview, integration form validation and 390px layout passed. No uncaught page errors, HTTP 5xx or unexpected failed requests were observed. The fresh run's 19 screenshots are in ignored `artifacts/evidence/playwright/`.
+- **PASS (fresh Compose browser run, 2026-11-28):** Headed Playwright passed its end-to-end workflow in 14.2 seconds (15.9 seconds total). Form validation, registration/login/logout, organization/project/environment CRUD, persistence, 18 route experiences, synthetic Chaos, search/filter, dependency refresh, Guardian advisory, empty monitor/incident states, cleanup preview, integration validation and 390px layout passed. No browser console/page errors, HTTP 5xx or unexpected failed requests were observed. Screenshots are ignored local `frontend/test-results/` artifacts.
 - **PASS:** The earlier registration hang was retested against the actual Compose stack and did not recur.
 
 ## 14. Docker and deployment status
 
-- **PASS (prior verified run):** Compose configuration and migrations were previously verified; FlagForge Alembic head was `009_encrypt_webhook_secrets`, and Flagsmith migration containers exited successfully. Existing named volumes were preserved.
-- **PASS (current):** Docker Desktop Linux engine is running. Ten long-running services report healthy; `migrate` and `flagsmith-migrate-db` exited 0. Alembic current is `009_encrypt_webhook_secrets (head)`. `scripts/health-check.ps1 -Profile Full` passed all service and HTTP checks. `docker stats` measured about 0.98 GiB across ten running services against the 3.67 GiB Docker VM limit (point-in-time, not a load/soak measurement). Existing named volumes were preserved.
+- **PASS (current):** Docker Desktop Linux engine is running. Ten long-running services report healthy; `migrate` and `flagsmith-migrate-db` exited 0. Alembic current is `010_nullable_rollout_velocity (head)`. `scripts/health-check.ps1 -Profile Full` passed all service and HTTP checks. Existing named volumes were preserved.
 - **PASS:** Compose defaults Flagsmith Gunicorn to one worker; the currently running Flagsmith service uses one worker and is healthy.
 - **PASS (static configuration):** Default/Core, Dashboard, Observability and Full Compose service selection validate; Core omits the web, Collector and demo-app services. Full profile runtime health is confirmed above.
 - **NOT DEPLOYED (by user direction):** Public hosting is paused while keeping the budget at ₹0. Render shows the Hobby workspace has no payment method and zero current usage, but its included bandwidth/pipeline overages can be billed and no $0 spend cap was verified. No Render resources were created; local Docker remains the complete demo.
@@ -138,7 +135,7 @@ FlagForge has working dashboard/backend capabilities and a Python companion CLI 
 
 ## 15. Security and privacy status
 
-- **PASS (automated checks):** Earlier auth/RBAC/tenant, SSRF, cryptography, webhook, and config tests passed; npm audit reported zero known vulnerabilities.
+- **PASS (automated checks):** Fresh backend suite passed 67 tests, including auth/RBAC/tenant, scanner, risk evidence, telemetry attribution and worker regressions; npm audit reported zero known vulnerabilities. This is automated evidence, not an independent security audit.
 - **PASS:** CLI archive scanning enforces GitHub host/redirect validation, bounded downloads/extraction, path traversal checks, and does not execute repository content. Credentials are sourced from the process environment/official CLI config and are not printed by the report.
 - **PASS:** Redis-backed login throttling is implemented per IP and account with a 15-minute window, hashed identifiers, `Retry-After`, and fail-closed behavior when Redis is unavailable. Automated tests cover lockout, recovery after successful login, and Redis outage. The rebuilt API was verified against real Compose Redis.
 - **PARTIAL:** TLS/ingress, key rotation operations, production restore procedures beyond the isolated drill, HA, production hardening, and independent security review are incomplete or unverified.
@@ -149,7 +146,7 @@ FlagForge has working dashboard/backend capabilities and a Python companion CLI 
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Backend pytest | PASS (current) | `backend\.venv\Scripts\python.exe -m pytest -q`: 46 passed, one Starlette/httpx deprecation warning. Includes eight risk-band boundary cases and three login rate-limit regressions. |
+| Backend pytest | PASS (fresh) | `python -m pytest -q` from `backend/`: 67 passed. |
 | Worker recovery | PASS (prior) | `scripts/test-worker-recovery.ps1`: queued `PENDING`, recovered `COMPLETED`, attempt count 1, graceful stop/heartbeat removal/restart health verified. |
 | Frontend ESLint | PASS (latest) | `npm run lint`: zero project findings. |
 | Frontend TypeScript | PASS (latest) | `npx tsc --noEmit`. |
@@ -163,16 +160,17 @@ FlagForge has working dashboard/backend capabilities and a Python companion CLI 
 | Next production build | PASS (fresh) | `npm run build`: all 20 routes generated. |
 | CLI help | PASS (prior) | `python cli/flagforge_cli.py --help`. |
 | Official Flagsmith CLI | PASS | `npx --yes @flagsmith/cli@2.0.0 --help`; live local `evaluate` returned a response. |
-| Browser E2E | PASS (fresh Compose run, 2026-11-28) | `PW_HEADLESS=0 npm run test:e2e`: 1 passed in 19.8s (25.6s total), including invalid form validation, org/project/environment persistence, route sweep, integration validation, synthetic Chaos and mobile overflow checks; no page errors, 5xx or unexpected failed requests. Screenshots and raw output in ignored `artifacts/evidence/playwright/`. |
+| Browser E2E | PASS (fresh Compose run, 2026-11-28) | `PW_HEADLESS=0 npm run test:e2e`: 1 passed in 14.2s (15.9s total), including form validation, auth, org/project/environment persistence, 18 routes, integration validation, synthetic Chaos and mobile overflow checks; no browser console/page errors, 5xx or unexpected failed requests. Screenshots are ignored under `frontend/test-results/`. |
 | Login throttling | PASS (unit + local integration) | Backend tests cover 429 lockout, counter clearing, and Redis outage. Against the rebuilt Docker API and real Redis, eight invalid requests returned 401 and the ninth returned 429 with `Retry-After`. |
 | Compose profile selection | PASS (static) | `docker compose config --quiet` plus service-list checks for default/Core, Dashboard, Observability and Full. Engine was not needed for config validation. |
-| Docker/migrations | PASS (current runtime) | Ten long-running services healthy; both one-shot migrations exited 0; Alembic `009_encrypt_webhook_secrets (head)`; Full profile HTTP checks passed. |
-| GitHub publication | PASS | Remote branch SHA matches local. PR #1 is an open draft against `main`; no merge. |
-| GitHub Actions CI | PASS (published commit) | Run 46136196032 succeeded for published commit `ff845152950de8710aded61981b5d4fe2349808f`. |
+| Docker/migrations | PASS (current runtime) | Ten long-running services healthy; both one-shot migrations exited 0; Alembic `010_nullable_rollout_velocity (head)`; Full profile HTTP checks passed. |
+| Setup helper tests | PASS with skip | 3 passed; one platform-specific Windows symlink test skipped. |
+| GitHub publication | PENDING | Verify the final branch SHA and canonical PR after publication. |
+| GitHub Actions CI | PENDING | Previous run IDs belong to older commits; only report the new result after Actions executes for the final branch head. |
 
 ## 17. Known issues and limitations
 
-1. Fresh local Flagsmith sign-in was rejected for the supplied account; provider discovery/sync/webhook must be rerun after credentials/account are confirmed.
+1. Fresh Flagsmith authentication and provider discovery/synchronization were not tested on this branch; a valid, rotated, scoped Management API key must be entered locally before repeating isolated Staging checks.
 2. Public hosting is paused by user direction while the strict ₹0 spending cap remains unverified; no public URL exists.
 3. CLI live environment comparison, authenticated telemetry queries, provider mutation workflow, and CLI GitHub PR creation remain unverified or partial.
 4. Scanner coverage is pattern-limited and no recall benchmark exists.
@@ -204,7 +202,7 @@ flagforge report --format markdown
 1. Confirm the local Flagsmith account credentials, then rerun isolated Staging discovery/sync/change detection and webhook verification.
 2. Connect an authorized deployment provider/account; confirm plan and any cost before provisioning, then deploy and verify the full architecture.
 3. Implement or clearly defer the missing CLI workflows (`diff`, authenticated monitor context, safe PR preparation) and add command-level tests.
-4. The isolated backup/restore drill passed; before production use, establish operational restore procedures, then complete TLS/ingress, load, HA, and independent security review.
+4. An earlier isolated backup/restore drill passed; it was not repeated on this branch. Before production use, establish operational restore procedures, then complete TLS/ingress, load, HA, and independent security review.
 
 **Evidence preservation:** Fresh Playwright screenshots, raw logs, video metadata and the evidence index remain under ignored `artifacts/`; prior screenshots/traces also remain under ignored `frontend/test-results/`. No credentials or generated sensitive test data are committed. Existing Docker volumes were not removed.
 

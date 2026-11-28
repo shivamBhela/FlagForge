@@ -78,7 +78,6 @@ async def run_job(redis: Redis, fields: dict[str, str]) -> None:
                     repository_id=repository_id,
                     commit_sha=payload.get("commit_sha", "HEAD"),
                     branch=payload.get("branch", repository.default_branch),
-                    custom_files=payload.get("custom_files"),
                     background_job_id=job_id,
                 )
                 output = {"scan_id": str(scan.id), "status": scan.status.value,

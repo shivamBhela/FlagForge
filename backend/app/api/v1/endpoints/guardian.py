@@ -1,4 +1,5 @@
 import uuid
+import math
 from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, model_validator
@@ -6,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.models.organization import OrganizationMember
+from app.models.organization import OrgRole
 from app.models.guardian import RolloutPolicy, PolicyMode, RiskAssessment
 from app.services.risk_engine import DeterministicRiskEngine
 from app.services.release_guardian import ReleaseGuardianEngine
@@ -16,14 +18,14 @@ router = APIRouter()
 
 class PolicyUpdate(BaseModel):
     mode: Optional[PolicyMode] = None
-    weight_dependency_impact: Optional[float] = Field(None, ge=0.0, le=1.0)
-    weight_error_anomaly: Optional[float] = Field(None, ge=0.0, le=1.0)
-    weight_latency_anomaly: Optional[float] = Field(None, ge=0.0, le=1.0)
-    weight_change_criticality: Optional[float] = Field(None, ge=0.0, le=1.0)
-    weight_rollout_velocity: Optional[float] = Field(None, ge=0.0, le=1.0)
-    max_error_rate_threshold: Optional[float] = Field(None, gt=0.0, le=1.0)
-    max_p95_latency_ms: Optional[float] = Field(None, gt=100.0, le=60000.0)
-    critical_risk_threshold: Optional[float] = Field(None, ge=0.0, le=100.0)
+    weight_dependency_impact: Optional[float] = Field(None, ge=0.0, le=1.0, allow_inf_nan=False)
+    weight_error_anomaly: Optional[float] = Field(None, ge=0.0, le=1.0, allow_inf_nan=False)
+    weight_latency_anomaly: Optional[float] = Field(None, ge=0.0, le=1.0, allow_inf_nan=False)
+    weight_change_criticality: Optional[float] = Field(None, ge=0.0, le=1.0, allow_inf_nan=False)
+    weight_rollout_velocity: Optional[float] = Field(None, ge=0.0, le=1.0, allow_inf_nan=False)
+    max_error_rate_threshold: Optional[float] = Field(None, gt=0.0, le=1.0, allow_inf_nan=False)
+    max_p95_latency_ms: Optional[float] = Field(None, gt=100.0, le=60000.0, allow_inf_nan=False)
+    critical_risk_threshold: Optional[float] = Field(None, ge=0.0, le=100.0, allow_inf_nan=False)
     kill_switch_enabled: Optional[bool] = None
 
     @model_validator(mode="after")
@@ -54,8 +56,29 @@ async def get_policy(
     membership: Annotated[OrganizationMember, Depends(require_org_member)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    engine = DeterministicRiskEngine(db=db, organization_id=org_id)
-    return await engine.get_or_create_policy()
+    policy = (await db.execute(select(RolloutPolicy).where(
+        RolloutPolicy.organization_id == org_id,
+        RolloutPolicy.project_id.is_(None),
+    ))).scalar_one_or_none()
+    if policy is not None:
+        return policy
+    return {
+        "id": None,
+        "organization_id": org_id,
+        "project_id": None,
+        "name": "Default Platform Safety Policy",
+        "mode": PolicyMode.AUTOMATIC.value,
+        "weight_dependency_impact": 0.30,
+        "weight_error_anomaly": 0.25,
+        "weight_latency_anomaly": 0.20,
+        "weight_change_criticality": 0.15,
+        "weight_rollout_velocity": 0.10,
+        "max_error_rate_threshold": 0.05,
+        "max_p95_latency_ms": 500.0,
+        "critical_risk_threshold": 75.0,
+        "min_telemetry_samples": 50,
+        "kill_switch_enabled": True,
+    }
 
 
 @router.put("/organizations/{org_id}/policy")
@@ -68,7 +91,18 @@ async def update_policy(
     engine = DeterministicRiskEngine(db=db, organization_id=org_id)
     policy = await engine.get_or_create_policy()
 
-    for k, v in policy_in.model_dump(exclude_unset=True).items():
+    updates = policy_in.model_dump(exclude_unset=True)
+    weight_fields = (
+        "weight_dependency_impact", "weight_error_anomaly", "weight_latency_anomaly",
+        "weight_change_criticality", "weight_rollout_velocity",
+    )
+    proposed_weights = [updates.get(field, getattr(policy, field)) for field in weight_fields]
+    if any(not math.isfinite(float(weight)) for weight in proposed_weights) or not math.isclose(
+        sum(proposed_weights), 1.0, abs_tol=0.01
+    ):
+        raise HTTPException(status_code=422, detail="Risk policy weights must sum to 1.0 after the update.")
+
+    for k, v in updates.items():
         setattr(policy, k, v)
 
     await db.commit()
@@ -85,7 +119,11 @@ async def evaluate_risk(
     environment_name: str = "production",
 ):
     engine = DeterministicRiskEngine(db=db, organization_id=org_id)
-    return await engine.evaluate_risk(flag_key=flag_key, environment_name=environment_name)
+    return await engine.evaluate_risk(
+        flag_key=flag_key,
+        environment_name=environment_name,
+        persist=membership.role != OrgRole.VIEWER,
+    )
 
 
 @router.post("/organizations/{org_id}/guardian/rollback")

@@ -1,4 +1,5 @@
 import uuid
+from textwrap import dedent
 from typing import Annotated
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends
@@ -12,7 +13,7 @@ from app.models.guardian import RolloutPolicy, PolicyMode
 from app.services.scanner import CodeScanner
 from app.services.dependency_engine import DependencyEngine
 from app.services.telemetry_pipeline import TelemetryPipeline
-from app.api.deps import require_org_member
+from app.api.deps import require_org_admin
 
 router = APIRouter()
 
@@ -20,7 +21,7 @@ router = APIRouter()
 @router.post("/organizations/{org_id}/seed-demo")
 async def seed_demo_data(
     org_id: uuid.UUID,
-    membership: Annotated[OrganizationMember, Depends(require_org_member)],
+    membership: Annotated[OrganizationMember, Depends(require_org_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Populates synthetic local fixtures; it does not connect to external providers."""
@@ -84,7 +85,7 @@ async def seed_demo_data(
 
     # 2. Run initial code scan with explicit synthetic demo fixtures
     demo_code = {
-        "src/components/Checkout.tsx": """
+        "src/components/Checkout.tsx": dedent("""
             import React from 'react';
             import { useFlags } from 'flagsmith/react';
 
@@ -97,8 +98,8 @@ async def seed_demo_data(
               }
               return <LegacyCheckout />;
             }
-        """,
-        "backend/services/payment.py": """
+        """),
+        "backend/services/payment.py": dedent("""
             from flagsmith import Flagsmith
 
             def process_payment(amount, user_id):
@@ -107,15 +108,15 @@ async def seed_demo_data(
                 if flagsmith.is_feature_enabled("stripe_payment_element"):
                     return execute_stripe_flow(amount)
                 return fallback_charge(amount)
-        """,
-        "src/api/recommendations.ts": """
+        """),
+        "src/api/recommendations.ts": dedent("""
             export async function getRecommendations(userId: string) {
               if (isFeatureEnabled("recommendations_ai_engine")) {
                 return fetchAiRecs(userId);
               }
               return fetchRuleBasedRecs(userId);
             }
-        """,
+        """),
     }
     scanner = CodeScanner(db=db, organization_id=org_id)
     await scanner.execute_scan(repository_id=repo.id, custom_files=demo_code)

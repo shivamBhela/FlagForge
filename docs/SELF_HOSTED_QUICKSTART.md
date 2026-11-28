@@ -45,9 +45,9 @@ An Organization Management API key is distinct from an environment SDK key and a
 
 The Full profile includes the FlagForge frontend, API, worker, PostgreSQL, Redis, Collector and demo app, plus self-hosted Flagsmith, its separate PostgreSQL database and migration jobs. FlagForge does not share or query Flagsmith's database directly.
 
-The latest recorded full-stack QA health check, from the separate `completion/final-readiness` branch, reported 10 long-running services healthy and both migration jobs exited successfully. The worker recovery check passed. That run did not reconnect Flagsmith or synchronize; prior Staging authentication/synchronization checks are historical evidence. These results do not certify a different branch or installation. See the [QA report](FINAL_COMPETITION_READINESS_REPORT.md) for exact fresh and historical evidence.
+The latest recorded local full-stack QA on `fix/flagforge-final-hardening` reported 10 long-running services healthy, both migration jobs exiting successfully, and Alembic at `010_nullable_rollout_velocity`. It did not connect Flagsmith or synchronize; earlier isolated Staging checks are historical. This evidence covers the local installation and does not certify a production deployment. See the [QA report](FINAL_COMPETITION_READINESS_REPORT.md) for exact fresh and historical evidence.
 
-Chaos Lab is a synthetic Staging demonstration. It sends no load and does not mutate provider state. The latest Monitor session had no telemetry windows, although the authenticated OTLP ingestion pipeline is implemented and was previously exercised with demo-app traffic. Provider rollback remains disabled with an explicit HTTP 501 response and no provider mutation. Cleanup-to-PR code is implemented but live GitHub use is not verified. This project is not production-ready.
+Chaos Lab is a synthetic Staging demonstration. It sends no load and does not mutate provider state. The latest Monitor session had no telemetry windows, although the authenticated OTLP ingestion pipeline was previously exercised with demo-app traffic. Provider rollback remains disabled with an explicit HTTP 501 response and no provider mutation. Cleanup-to-PR code is implemented but live GitHub use is not verified. This project is not production-ready.
 
 ## Persistence and secrets
 

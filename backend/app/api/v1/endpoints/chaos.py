@@ -8,7 +8,7 @@ from app.core.database import get_db
 from app.models.organization import OrganizationMember
 from app.models.chaos import SimulationScenario, SimulationRun
 from app.services.chaos_lab import ChaosLabEngine
-from app.api.deps import require_org_member, require_org_admin
+from app.api.deps import require_org_member, require_org_admin, require_org_developer
 
 router = APIRouter()
 
@@ -68,7 +68,7 @@ async def create_scenario(
 async def run_scenario(
     org_id: uuid.UUID,
     scenario_id: uuid.UUID,
-    membership: Annotated[OrganizationMember, Depends(require_org_member)],
+    membership: Annotated[OrganizationMember, Depends(require_org_developer)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     engine = ChaosLabEngine(db=db, organization_id=org_id)

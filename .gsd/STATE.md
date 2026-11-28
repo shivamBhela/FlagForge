@@ -3,9 +3,10 @@
 ## Current Position
 
 - **Branch:** `fix/flagforge-final-hardening` (integration branch based on `main`; consolidates remediation and repository-hygiene work).
-- **Status:** Engineering remediation and repository hygiene have been integrated; final-branch verification is still required before this is treated as a release claim.
+- **Status:** Engineering remediation and repository hygiene are integrated and the local final-hardening branch has been verified. This evidence supports a local demo only, not production readiness.
 - **Assessment Date:** 2026-11-28.
-- **Pre-integration regression checks on `23308da`:** backend pytest **53 passed** with one upstream Starlette/httpx deprecation warning; CLI unittest **12 passed**; frontend lint and TypeScript checks passed; Next.js production build compiled **20 routes**. These are not a fresh run on this integration branch.
+- **Fresh final-hardening verification:** backend pytest **67 passed in 53.42s**; CLI unittest **12 passed**; setup-helper tests **3 passed, 1 Windows-specific symlink test skipped**; frontend lint and TypeScript passed; Next.js production build generated **20 routes**; npm audit reported **0 vulnerabilities**; headed Chromium Playwright **1 passed in 14.2s (15.9s total)** with no browser console/page errors, HTTP 5xx or unexpected failed requests; Docker Full profile **10/10 long-running services healthy**, both migration jobs exited 0; Alembic current/head is `010_nullable_rollout_velocity`.
+- **Provider/data scope:** no fresh Flagsmith connection or synchronization in this run. Earlier isolated Staging provider sync/webhook results are historical. Browser seed and Chaos Lab records are synthetic; the monitor had no telemetry windows. No public hosting was created; independent security and production-readiness testing remain incomplete.
 
 ## Remediated Capabilities
 
