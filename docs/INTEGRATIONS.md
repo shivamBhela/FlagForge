@@ -40,3 +40,9 @@ Flagsmith 2.295.2 rejects URLs that resolve to internal/private addresses by def
 ## Worker job scope
 
 The Redis worker currently handles durable Flagsmith sync and repository scan jobs with status, retries and restart recovery. Dependency graphs, telemetry aggregation, risk evaluation and cleanup summaries are lightweight local database operations; keeping these synchronous avoids unnecessary queue state and stale results. Webhook event handling currently verifies and persists the event, then runs targeted reconciliation in the request path. A future high-volume deployment should queue that reconciliation with an idempotency key and acknowledge only after durable enqueue.
+
+## GitHub repository scanning credentials
+
+Public GitHub repositories can be scanned without a GitHub connection. Private repository scans require the organization to connect a fine-grained PAT or GitHub App installation, then select that exact repository in the organization's GitHub integration. The scanner resolves credentials through that organization's `GitHubConnection`; it does not read a process-wide `GITHUB_TOKEN`. A connection selected by another organization or for a different repository is never reused. GitHub App installation tokens are minted for the installation and repository selected by that organization.
+
+Archive download, extraction and source parsing run through `asyncio.to_thread` so synchronous network and CPU work does not block the FastAPI event loop. Repository contents are never executed.
