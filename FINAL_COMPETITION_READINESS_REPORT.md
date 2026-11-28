@@ -39,7 +39,7 @@ The checklist below summarizes test coverage and limits. No aggregate readiness 
 | 21 | Responsive mobile layout | PASS | 390px viewport checked for horizontal overflow |
 | 22 | Companion CLI local workflows | PASS | 12 tests plus help, doctor, scan, dependencies and report commands |
 | 23 | Live CLI environment comparison | NOT VERIFIED | Provider comparison tests use mocked responses; no live Development/Staging keys were entered |
-| 24 | GitHub publication and hosted CI | PASS (for code/report head) | Branch push and draft PR #4 verified; Actions run 46164083908 passed all six jobs for commit `5f329f963e8b043221797fe1d961b0ec094dc65a`. A later documentation-only commit has a separate run. |
+| 24 | GitHub publication and hosted CI | PASS (for code/report head) | Branch push and draft PR #4 verified; Actions run 46164560749 passed all six jobs, including the isolated browser workflow, for commit `054dad516977c0c9c45a4440e16d8ffcdf9e6a3a`. This report-only update has its own run. |
 
 ## 2. What was already present
 
@@ -110,7 +110,7 @@ The checklist below summarizes test coverage and limits. No aggregate readiness 
 
 - **PASS:** Dashboard cleanup suggestions/preview were inspected in the earlier browser run; no destructive cleanup was triggered.
 - **PARTIAL:** CLI `cleanup preview` is now the documented command and is preview-only; it currently returns no candidates without sufficient provider comparison.
-- **PASS (repository publication):** Branch `fix/flagforge-final-hardening` was initially published at `b9187626818e80a914fec67721b6623ce0cd57e3`; canonical draft PR #4 targets `main`. Superseded PRs #1–#3 were cross-linked and closed without merging; their branches and discussion history were retained. GitHub Actions run 46164083908 passed all six jobs for commit `5f329f963e8b043221797fe1d961b0ec094dc65a`. The application's own cleanup-to-PR workflow remains unverified and the companion CLI does not create PRs.
+- **PASS (repository publication):** Branch `fix/flagforge-final-hardening` was initially published at `b9187626818e80a914fec67721b6623ce0cd57e3`; canonical draft PR #4 targets `main`. Superseded PRs #1–#3 were cross-linked and closed without merging; their branches and discussion history were retained. GitHub Actions run 46164560749 passed all six jobs, including the isolated browser workflow, for commit `054dad516977c0c9c45a4440e16d8ffcdf9e6a3a`. The application's own cleanup-to-PR workflow remains unverified and the companion CLI does not create PRs.
 - **NOT IMPLEMENTED:** CLI `github pr` deliberately does not create a branch or PR; it directs users to the dashboard workflow.
 
 ## 12. Flagsmith integration verification
@@ -166,7 +166,7 @@ The checklist below summarizes test coverage and limits. No aggregate readiness 
 | Docker/migrations | PASS (current runtime) | Ten long-running services healthy; both one-shot migrations exited 0; Alembic `010_nullable_rollout_velocity (head)`; Full profile HTTP checks passed. |
 | Setup helper tests | PASS with skip | 3 passed; one platform-specific Windows symlink test skipped. |
 | GitHub publication | PASS | Remote branch SHA matches local `b9187626818e80a914fec67721b6623ce0cd57e3`; draft PR #4 is open against `main`. |
-| GitHub Actions CI | PASS (report head) | Run 46164083908 completed successfully across six jobs for `5f329f963e8b043221797fe1d961b0ec094dc65a`. The documentation-only follow-up commit will have its own run. |
+| GitHub Actions CI | PASS (code/report head) | Run 46164560749 completed successfully across six jobs, including isolated browser E2E, for `054dad516977c0c9c45a4440e16d8ffcdf9e6a3a`. This documentation-only update has a separate run. |
 
 ## 17. Known issues and limitations
 

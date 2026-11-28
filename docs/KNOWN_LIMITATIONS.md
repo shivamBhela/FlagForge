@@ -5,7 +5,7 @@ This report separates live local verification from mocked, synthetic and unavail
 ## High
 
 - **Production deployment hardening is incomplete.** This Compose stack is local-development oriented. Public TLS/ingress, production recovery procedures beyond the isolated restore drill, high availability, key rotation/expiry procedures and an independent security review have not been verified. Do not expose this stack publicly.
-- **FlagForge's application PR workflow is unverified.** Repository branch/PR publication does not prove the application's own cleanup-to-PR workflow, which remains mock-tested only. The final-hardening branch is published and canonical draft PR #4 is open against `main`; GitHub Actions run 46164083908 passed all six jobs for report head `5f329f963e8b043221797fe1d961b0ec094dc65a`.
+- **FlagForge's application PR workflow is unverified.** Repository branch/PR publication does not prove the application's own cleanup-to-PR workflow, which remains mock-tested only. The final-hardening branch is published and canonical draft PR #4 is open against `main`; GitHub Actions run 46164560749 passed all six jobs, including isolated browser E2E, for report head `054dad516977c0c9c45a4440e16d8ffcdf9e6a3a`.
 
 ## Medium
 
