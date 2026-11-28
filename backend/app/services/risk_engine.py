@@ -1,3 +1,4 @@
+import math
 import uuid
 import logging
 from typing import Dict, Any, Optional
@@ -13,6 +14,17 @@ from app.services.dependency_engine import DependencyEngine
 from app.services.telemetry_pipeline import TelemetryPipeline
 
 logger = logging.getLogger("risk-engine")
+
+
+def classify_risk_score(score: float) -> tuple[RiskBand, str]:
+    """Map a bounded score to its documented release-safety band and action."""
+    if score < 30.0:
+        return RiskBand.LOW, "ALLOW_ROLLOUT"
+    if score < 50.0:
+        return RiskBand.MODERATE, "PROCEED_WITH_CANARY"
+    if score < 75.0:
+        return RiskBand.HIGH, "MANUAL_APPROVAL_REQUIRED"
+    return RiskBand.CRITICAL, "MANUAL_APPROVAL_REQUIRED"
 
 
 class DeterministicRiskEngine:
@@ -74,10 +86,20 @@ class DeterministicRiskEngine:
             err_anomaly = 100.0
             lat_anomaly = 100.0
         else:
-            # Error rate anomaly: 0% = 0, 5% = 100
-            err_anomaly = min(100.0, (telem["avg_error_rate"] / policy.max_error_rate_threshold) * 100.0)
-            # Latency anomaly: 100ms = 0, 500ms = 100
-            lat_anomaly = min(100.0, max(0.0, (telem["avg_p95_ms"] - 100.0) / (policy.max_p95_latency_ms - 100.0)) * 100.0)
+            # Defensive error threshold handling
+            err_thresh = policy.max_error_rate_threshold if (policy.max_error_rate_threshold and policy.max_error_rate_threshold > 0) else 0.05
+            err_rate = telem.get("avg_error_rate", 0.0)
+            if math.isnan(err_rate) or math.isinf(err_rate) or err_rate < 0:
+                err_rate = 0.0
+            err_anomaly = min(100.0, max(0.0, (err_rate / err_thresh) * 100.0))
+
+            # Defensive latency threshold handling
+            lat_thresh = policy.max_p95_latency_ms if (policy.max_p95_latency_ms and policy.max_p95_latency_ms > 100.0) else 500.0
+            lat_diff = max(1.0, lat_thresh - 100.0)
+            p95_val = telem.get("avg_p95_ms", 100.0)
+            if math.isnan(p95_val) or math.isinf(p95_val):
+                p95_val = 100.0
+            lat_anomaly = min(100.0, max(0.0, ((p95_val - 100.0) / lat_diff) * 100.0))
 
         # 3. Change criticality & rollout velocity
         is_prod = "prod" in environment_name.lower()
@@ -92,21 +114,14 @@ class DeterministicRiskEngine:
             + policy.weight_change_criticality * change_criticality
             + policy.weight_rollout_velocity * rollout_velocity
         )
-        score = round(min(100.0, max(0.0, score)), 2)
-
-        # Determine band
-        if score < 30.0:
-            band = RiskBand.LOW
-            action = "ALLOW_ROLLOUT"
-        elif score < 50.0:
-            band = RiskBand.MODERATE
-            action = "PROCEED_WITH_CANARY"
-        elif score < 75.0:
-            band = RiskBand.HIGH
-            action = "MANUAL_APPROVAL_REQUIRED"
+        if math.isnan(score) or math.isinf(score):
+            score = 50.0
         else:
-            band = RiskBand.CRITICAL
-            action = "TRIGGER_AUTOMATED_ROLLBACK"
+            score = round(min(100.0, max(0.0, score)), 2)
+
+        # A critical score remains advisory; rollback has no provider-side
+        # concurrency guarantees and still requires a human decision.
+        band, action = classify_risk_score(score)
 
         if not telemetry_sufficient:
             action = "MANUAL_APPROVAL_REQUIRED"
@@ -131,6 +146,7 @@ class DeterministicRiskEngine:
                 "telemetry_confidence": "SUFFICIENT" if telemetry_sufficient else "INSUFFICIENT",
                 "telemetry_request_count": telem.get("total_requests", 0),
                 "telemetry_window_count": telem.get("samples_count", 0),
+                "rollback_available": False,
             },
             recommended_action=action,
         )

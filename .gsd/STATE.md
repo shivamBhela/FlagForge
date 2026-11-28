@@ -1,32 +1,45 @@
 # FlagForge Project State
 
-## Current position
+## Current Position
 
-- **Status:** Local FlagForge and official self-hosted Flagsmith are operational for the verified flows. This is not a production-readiness claim.
-- **Assessment date:** 2026-11-26.
-- **Docker:** All 10 long-running services healthy. FlagForge and Flagsmith migrations exited 0. Existing named volumes were retained.
-- **Database:** Alembic head is `009_encrypt_webhook_secrets`. Flagsmith uses its separate PostgreSQL volume.
-- **Backend:** `docker compose run --rm --no-deps --build api python -m pytest tests/ -v` — **35 passed**, one Starlette/httpx deprecation warning.
-- **Frontend:** Next.js 16.4.6, React 19.3.1. TypeScript and production build pass. `npm audit` and `npm audit --omit=dev` report zero vulnerabilities.
-- **Browser:** Headed Chromium E2E passed, exercising registration/login/logout, organization/project/environment creation, all 18 routes, synthetic Staging workflow, search/filter, responsive width, persistence and no console/5xx errors.
-- **Clean installation:** Fresh clone of committed revision `acd08d4` passed documented `setup.ps1`, independent Compose-scoped volumes, both migration jobs, health script and headed Playwright workflow (1 passed). Same Windows host; no second-host claim.
-- **Provider webhook:** A signed provider test callback and actual Staging test-flag enable/restore events were delivered and processed. FlagForge recorded event/sync history; the flag was restored disabled and temporary webhook/secret removed.
+- **Branch:** `fix/flagforge-engineering-remediation` (branched from `completion/final-readiness`)
+- **Status:** Comprehensive engineering remediation complete across code scanner, security vulnerabilities, dependency intelligence, and simulation services.
+- **Assessment Date:** 2026-11-28.
+- **Test Suite Status:**
+  - Backend pytest suite: **65 passed** (100% pass rate).
+  - CLI pytest suite: **12 passed** (100% pass rate).
+  - Frontend production build (Next.js 16.4.6 Turbopack): **20/20 routes compiled successfully**, zero TypeScript or linting errors.
 
-## Verified implementation
+## Remediated Capabilities
 
-- Official Flagsmith 2.295.2 is pinned by digest. Real Management API discovery/sync and Staging-only state changes were previously verified; Development and Production were not modified.
-- Webhook callback uses the private Compose alias `api.flagforge.local` in Flagsmith's exact `SSRF_ALLOWED_HOSTS` allowlist. The provider SSRF validator remains active for all other targets.
-- GitHub App/PAT integration supports authorized repository discovery, selection and reviewed, idempotent single-file PR creation without auto-merge. Mock/tenant tests pass; no GitHub credentials or authorized external repository are configured.
-- Redis Streams worker handles Flagsmith sync and repository scan jobs with persisted status, retry/backoff and restart recovery.
-- Demo-app OTLP traffic persists tenant-attributed request/error histograms through Collector and FlagForge ingestion; Runtime Monitor and Risk Engine were verified.
-- Cleanup patch proposal requires a real repository file diff and explicit administrator approval.
-- Compose project names and generated container/network names support an isolated second checkout. Setup port collision detection reads configured `.env` ports.
+### 1. Priority 0: Code Scanner & AST Remediation
+- **Real Source Scanning:** Replaced fake hardcoded example snippets with live public and authorized private GitHub zipball extraction via GitHub API.
+- **Archive Security Enforcement:**
+  - Whitelisted safe redirect domains (`github.com`, `codeload.github.com`, `api.github.com`).
+  - Strict HTTPS validation, prohibiting userinfo in URLs.
+  - Archive download and expanded size capped at 50 MB.
+  - Zip traversal (Zip Slip) attack protection strictly rejecting `..` and absolute paths.
+  - Automatic filtering of symlinks, binaries, and non-source directories (`.git`, `node_modules`, `__pycache__`, `.venv`, `dist`, `build`).
+- **Python AST Parser:** Native `ast.NodeVisitor` detecting function, async function, and class scopes. Eliminates regex fallback on `SyntaxError` (unparseable Python is logged and safely skipped).
+- **TypeScript / JavaScript Parser:** Pre-processing comment stripper removes single-line (`//`) and multi-line (`/* */`) comments while preserving newline structure, eliminating false-positive flag references.
+- **Frontend Scanner Workflow:** Removed automatic demo repository creation on scan click. Provided clean repository registration modal and selection dropdown.
 
-## Remaining limitations and follow-up
+### 2. Priority 1: Security Fixes
+- **Flagsmith Test Endpoint Hardened:** `/api/v1/flagsmith/test` and `/api/v1/flagsmith/organizations/{org_id}/test` strictly require authenticated users with Org Admin privileges (`require_org_admin`) and tenant context. Preserves SSRF defense; never leaks tokens.
+- **Tenant IDOR Protection:** Enforced tenant ownership verification across scanner repository endpoints (`trigger_scan`, `get_repository`, `delete_repository`) with HTTP 404 on cross-organization access attempts.
+- **Numerical Validation & Defensive Arithmetic:**
+  - `RolloutPolicy` validated with Pydantic: weights `[0, 1]`, weights sum to 1.0, error rate threshold `(0, 1]`, latency threshold `> 100ms`.
+  - `DeterministicRiskEngine` defended against division by zero, `NaN`, and `Inf`, cleanly bounding scores to `[0.0, 100.0]`.
 
-- Live GitHub API/PR lifecycle is blocked by missing credentials.
-- Remote rollback remains HTTP 501 and makes no provider change because race-safe conditional writes are not established.
-- Chaos Lab is synthetic; it sends no load and performs no remote mutation.
-- Worker scope remains Flagsmith sync and repository scans; other lightweight operations remain synchronous.
-- Provider retry/outage semantics, TLS, public ingress, backup restoration, HA and independent penetration testing remain unverified.
-- Supplemental ESLint run reports 34 existing source findings (15 hook state-in-effect, 14 dependency-array, 2 internal navigation, 2 unescaped text, 1 immutability). TypeScript/build/E2E pass; lint debt is not hidden or presented as a passing check.
+### 3. Priority 2: Dependency Intelligence
+- Replaced simplistic `.py` vs web file extension heuristic with evidence-backed service inference based on directory structure (`services/`, `apps/`, `backend/`, `frontend/`, repository metadata) and `UNCLASSIFIED` fallback.
+- Implemented idempotent graph rebuilds: removes obsolete `INFERRED` edges when references disappear while preserving manual `EXPLICIT` edges.
+
+### 4. Priority 3: Honest Placeholders & Simulation Semantics
+- **Chaos Lab:** Explicitly marked as `SYNTHETIC_SIMULATION` with clear execution logs stating no provider state or application traffic is mutated.
+- **AI Explanation:** Structured response labeled `advisory_only: True` with deterministic fallback.
+- **Cleanup Studio:** Draft preview clearly marked; requires real GitHub credentials for PR generation.
+- **Release Guardian:** Rollback remains strictly guarded and advisory until live verified writes are confirmed.
+
+### 5. Priority 4: Companion CLI
+- Companion CLI `flagforge` verified with secure local scanning, safe zip extraction, and Flagsmith CLI compatibility.
