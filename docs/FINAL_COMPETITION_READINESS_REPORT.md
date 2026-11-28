@@ -1,7 +1,9 @@
 # Competition Verification and Limitations
 
-**Project:** FlagForge  
-**Repository:** [shivamBhela/FlagForge](https://github.com/shivamBhela/FlagForge)  
+**Project:** FlagForge
+
+**Repository:** [shivamBhela/FlagForge](https://github.com/shivamBhela/FlagForge)
+
 **Verification source:** [GitHub Actions CI workflow](https://github.com/shivamBhela/FlagForge/actions/workflows/ci.yml)
 
 ## Project status
