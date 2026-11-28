@@ -55,7 +55,7 @@ Current final-hardening reruns (2026-11-28): backend pytest 67 passed in 53.42s;
 ### High
 
 - Do not expose the local Compose stack publicly: production TLS/ingress, backup/restore, HA and independent security review are not evidenced.
-- FlagForge's own cleanup-to-PR workflow has no live test. Repository publication is separate; final-hardening branch SHA `b9187626818e80a914fec67721b6623ce0cd57e3` and canonical draft PR #4 were verified on GitHub. Initial Actions run 46163827774 was in progress; no hosted CI pass is claimed.
+- FlagForge's own cleanup-to-PR workflow has no live test. Repository publication is separate; final-hardening branch SHA `b9187626818e80a914fec67721b6623ce0cd57e3` and canonical draft PR #4 were verified on GitHub. Actions run 46164083908 passed all six jobs for report head `5f329f963e8b043221797fe1d961b0ec094dc65a`.
 - Public deployment is paused by user direction to keep hosting local at ₹0. Render showed a Hobby workspace with no payment method and zero current usage, but included bandwidth/pipeline overages can be billed and no zero-spend cap was verified. No Render resource was created.
 
 ### Medium
