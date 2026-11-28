@@ -4,6 +4,8 @@
 **Targets:** Current headed browser run against the Windows Docker Desktop Compose deployment at `http://localhost:3000`, with the API backed by PostgreSQL.
 **Data scope:** The E2E run created a disposable FlagForge account, organization, project, environment and synthetic fixtures in the existing local QA database. It did not alter any Flagsmith provider data. Existing named Docker volumes were preserved.
 
+**Branch scope:** The full Docker and headed browser run below is historical evidence from `completion/final-readiness` at `3d64c6d`. Focused regression checks on the later remediation commit `23308da` passed backend pytest (53), CLI unittest (12), frontend lint, TypeScript and production build (20 routes); they did not rerun Docker, Playwright, npm audit or live Flagsmith. The consolidated integration branch requires its own final verification.
+
 **Fresh run note (2026-11-28):** After a temporary Docker Desktop/WSL engine stall, Docker Desktop was restarted without deleting volumes. The same stack recovered. Fresh reruns: backend pytest 46 passed (21.84s, one upstream warning); CLI pytest 12 passed (0.19s); frontend lint, TypeScript and production build passed (20 routes); `npm audit --audit-level=low` found 0 vulnerabilities; headed Playwright 1 passed (19.8s test, 25.6s total); Full-profile health passed with 10/10 long-running services healthy, both migration jobs exit 0, HTTP checks passing and Alembic current/head `009_encrypt_webhook_secrets`. The fresh browser workflow used synthetic local fixtures; no Flagsmith instance was connected or synchronized. See ignored local evidence at `../artifacts/evidence/` and the evidence index at `../artifacts/evidence/EVIDENCE_INDEX.md`.
 
 ## Commands and results

@@ -1,6 +1,7 @@
 # FlagForge Final Competition Readiness Report
 
 **Assessment date:** 2026-11-28
+**Branch scope:** The full-stack and browser results in this report were collected on `completion/final-readiness` at `3d64c6d`. Focused regression checks on remediation commit `23308da` later passed backend pytest (53), CLI unittest (12), frontend lint, TypeScript and production build (20 routes), but did not rerun Docker, Playwright, npm audit or live Flagsmith. This consolidated branch requires its own final verification.
 **Verdict:** Fresh local checks on 2026-11-28: headed Playwright passed (1 workflow, 19.8 seconds; 25.6 seconds total), backend pytest passed (46), CLI pytest passed (12), frontend lint/type/build passed, npm audit reported zero vulnerabilities, all ten long-running Compose services were healthy, both migration jobs exited 0, and Alembic current/head match `009_encrypt_webhook_secrets`. Docker Desktop/WSL briefly stalled during manual QA; restarting the engine recovered the same stack without volume loss. Fresh live Flagsmith auth/synchronization were not verified in this run; prior isolated live Staging sync/webhook evidence remains historical. Public hosting is excluded by user direction. FlagForge is **not production-ready**. See the root `FINAL_COMPETITION_READINESS_REPORT.md` for the full requirement-by-requirement status.
 
 **Local interactive demo readiness:** 90% (9/10 areas; live Flagsmith Management API connection is blocked). This is distinct from the 24-category checklist score below.

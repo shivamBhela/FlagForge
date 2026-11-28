@@ -2,13 +2,10 @@
 
 ## Current Position
 
-- **Branch:** `fix/flagforge-engineering-remediation` (branched from `completion/final-readiness`)
-- **Status:** Comprehensive engineering remediation complete across code scanner, security vulnerabilities, dependency intelligence, and simulation services.
+- **Branch:** `fix/flagforge-final-hardening` (integration branch based on `main`; consolidates remediation and repository-hygiene work).
+- **Status:** Engineering remediation and repository hygiene have been integrated; final-branch verification is still required before this is treated as a release claim.
 - **Assessment Date:** 2026-11-28.
-- **Test Suite Status:**
-  - Backend pytest suite: **65 passed** (100% pass rate).
-  - CLI pytest suite: **12 passed** (100% pass rate).
-  - Frontend production build (Next.js 16.4.6 Turbopack): **20/20 routes compiled successfully**, zero TypeScript or linting errors.
+- **Pre-integration regression checks on `23308da`:** backend pytest **53 passed** with one upstream Starlette/httpx deprecation warning; CLI unittest **12 passed**; frontend lint and TypeScript checks passed; Next.js production build compiled **20 routes**. These are not a fresh run on this integration branch.
 
 ## Remediated Capabilities
 

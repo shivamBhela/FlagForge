@@ -129,7 +129,7 @@ The Organization Management API key is different from an environment SDK key and
 
 ## Companion CLI
 
-The companion CLI is developed on the separate [completion/final-readiness branch](https://github.com/shivamBhela/FlagForge/tree/completion/final-readiness/cli); it is not present on `main` yet. Its sync is dry-run only and its environment comparison is read-only. See the [CLI guide](https://github.com/shivamBhela/FlagForge/blob/completion/final-readiness/cli/README.md) for commands and boundaries.
+The companion CLI delegates supported provider commands to the official Flagsmith CLI and adds local source scanning. It is **not** an official Flagsmith plugin or fork. Its sync is dry-run only and environment comparison is read-only. See the [CLI guide](cli/README.md) for commands and boundaries.
 
 ## Testing
 
@@ -148,7 +148,7 @@ npm run build
 npm run test:e2e -- --headed
 ```
 
-The CLI test suite runs from the completion branch only; `main` does not include those source files or tests. See the [end-to-end report](docs/END_TO_END_TEST_REPORT.md) for the recorded test evidence and branch scope.
+CLI tests: `python -m unittest discover -s cli/tests -v`. See the [end-to-end report](docs/END_TO_END_TEST_REPORT.md) for dated test evidence and branch scope.
 
 ## Status & known limitations
 
