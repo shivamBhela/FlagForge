@@ -7,6 +7,7 @@
 - **Assessment Date:** 2026-11-28.
 - **Fresh final-hardening verification:** backend pytest **67 passed in 53.42s**; CLI unittest **12 passed**; setup-helper tests **3 passed, 1 Windows-specific symlink test skipped**; frontend lint and TypeScript passed; Next.js production build generated **20 routes**; npm audit reported **0 vulnerabilities**; headed Chromium Playwright **1 passed in 14.2s (15.9s total)** with no browser console/page errors, HTTP 5xx or unexpected failed requests; Docker Full profile **10/10 long-running services healthy**, both migration jobs exited 0; Alembic current/head is `010_nullable_rollout_velocity`.
 - **Provider/data scope:** no fresh Flagsmith connection or synchronization in this run. Earlier isolated Staging provider sync/webhook results are historical. Browser seed and Chaos Lab records are synthetic; the monitor had no telemetry windows. No public hosting was created; independent security and production-readiness testing remain incomplete.
+- **GitHub publication:** exact connected owner is `shivamBhela`. Branch `fix/flagforge-final-hardening` is remotely verified at `b9187626818e80a914fec67721b6623ce0cd57e3`; canonical draft PR #4 targets `main`. Initial Actions run 46163827774 was in progress when recorded; no hosted CI pass is claimed.
 
 ## Remediated Capabilities
 

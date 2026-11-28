@@ -27,7 +27,7 @@ No aggregate readiness percentage is reported: the prior score predates this bra
 | Chaos Lab | **Synthetic / demo only** | Browser scenario explicitly identifies synthetic Staging simulation; no load, no provider mutation. |
 | Runtime monitoring | **Live-verified with demo traffic** | Demo-app OTLP traversed Collector and authenticated ingestion into tenant-attributed storage; Monitor and Risk Engine used persisted histogram data. Not customer traffic. |
 | Release Guardian | **Implemented; rollback disabled for safety** | Risk evaluation works. Rollback endpoint returns explicit HTTP 501 with no provider mutation because race-safe conditional-write behavior is not established. |
-| Cleanup Studio / GitHub | **Partial** | Cleanup preview and human-review safety were browser-verified; repository PR status is recorded after final branch publication. FlagForge's own cleanup-to-PR flow remains unverified. |
+| Cleanup Studio / GitHub | **Partial** | Cleanup preview and human-review safety were browser-verified; canonical repository draft PR #4 is open against `main`. FlagForge's own cleanup-to-PR flow remains unverified. |
 | Redis worker restart | **Passed** | New worker recovery script verified a queued job completes after restart, graceful SIGTERM, heartbeat removal and healthy restart. |
 | Security | **Partially verified** | Secret encryption, JWT/RBAC/tenant tests, SSRF checks, signed webhook validation, Redis-backed login rate limiting, loopback-only ports and zero npm audit findings. No independent security audit, public TLS, backup restore or HA test. |
 
@@ -55,7 +55,7 @@ Current final-hardening reruns (2026-11-28): backend pytest 67 passed in 53.42s;
 ### High
 
 - Do not expose the local Compose stack publicly: production TLS/ingress, backup/restore, HA and independent security review are not evidenced.
-- FlagForge's own cleanup-to-PR workflow has no live test. Repository publication is separate and will be updated after the final-hardening branch and canonical draft PR are verified on GitHub.
+- FlagForge's own cleanup-to-PR workflow has no live test. Repository publication is separate; final-hardening branch SHA `b9187626818e80a914fec67721b6623ce0cd57e3` and canonical draft PR #4 were verified on GitHub. Initial Actions run 46163827774 was in progress; no hosted CI pass is claimed.
 - Public deployment is paused by user direction to keep hosting local at ₹0. Render showed a Hobby workspace with no payment method and zero current usage, but included bandwidth/pipeline overages can be billed and no zero-spend cap was verified. No Render resource was created.
 
 ### Medium
