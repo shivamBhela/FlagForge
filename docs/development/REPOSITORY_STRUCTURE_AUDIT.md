@@ -1,13 +1,13 @@
 # Repository Structure Audit
 
-Audit performed on `chore/repository-hygiene`, based on `origin/main` fetched 2026-11-28. Scope was limited to the requested development tooling and root documents. No application source, migrations, environment examples, deployment configuration, CI workflows, or Docker files were moved or removed.
+Follow-up audit performed on `fix/flagforge-final-hardening` on 2026-11-28 after reviewer feedback. The bundled Antigravity and agent-definition folders were removed as requested. `.gsd/` project state, canonical rules, Gemini instructions, application source, migrations, environment examples, deployment configuration, CI and Docker files were retained.
 
 ## Item-by-item decisions
 
 | Item | Purpose and usage | Reference/deletion risk | Decision |
 | --- | --- | --- | --- |
-| `.agent/` | Antigravity slash-command workflow definitions. These are consumed by the Antigravity development tool; they are not application runtime code. Workflows reference `.agents/` and `.gsd/`. | Removing or renaming breaks slash commands and the workflow paths. Install/update workflows also need to reflect the repository's current documentation layout. | **KEEP** at its convention-based path; update outdated guidance and copy paths. |
-| `.agents/` | Agent definitions and reusable skills for planning, execution, verification, research and related development work. | `.agent/` workflow files refer to these paths, and the skill metadata uses the Agent Skills layout. Removing it breaks optional tool-assisted workflows. | **KEEP** at its convention-based path; correct default delegation and phase guidance. |
+| `.agent/` | Bundled Antigravity slash-command workflows. | These depended on the companion `.agents/` directory and are not needed by application runtime. | **REMOVED** from the repository; external tooling is not bundled. |
+| `.agents/` | Bundled subagent definitions and reusable skills. | Optional development tooling only; not required by the application or CI. | **REMOVED** from the repository as requested. `.gsd/` project records remain. |
 | `.gemini/` | Gemini-specific project instructions. `.gemini/GEMINI.md` links to canonical `PROJECT_RULES.md` and the moved Gemini adapter. | Gemini tooling discovers this convention-based file; its relative adapter link must remain valid. No application runtime imports it. | **KEEP** because Gemini remains a useful supported development tool. |
 | `.gsd/` | Project specification, roadmap/state, historical phase plans and summaries, templates, examples and workflow artifacts. | GSD workflows and agents use these exact paths. Historical plans remain useful for traceability; stale references were repaired. | **KEEP** at its expected path; refresh only current-state claims and broken document links. |
 | `adapters/` | Formerly held model-specific notes. Only Gemini had an active in-repository reference from `.gemini/GEMINI.md`; Claude and GPT OSS adapter files had no active consumers. | Removing the directory outright would remove Gemini-specific setup notes. Keeping unused adapters adds maintenance without an active tool link. | **MOVE** Gemini notes to `docs/development/ai-adapters/GEMINI.md`; **DELETE** unused `CLAUDE.md` and `GPT_OSS.md`. |
@@ -20,12 +20,10 @@ Audit performed on `chore/repository-hygiene`, based on `origin/main` fetched 20
 
 ## Resulting root layout
 
-The root remains focused on the services and essential project setup. Convention-based development tooling remains hidden at its required paths. Historical and development-only documentation now lives under `docs/`.
+The root remains focused on services and essential project setup. `.gsd/` retains project requirements, current state, roadmap and history. The bundled `.agent/` and `.agents/` directories are no longer shipped; Gemini-specific guidance remains optional.
 
 ```text
 FlagForge/
-├── .agent/                 # Antigravity slash commands
-├── .agents/                # Optional agent definitions and skills
 ├── .gemini/                # Gemini-specific instructions
 ├── .gsd/                   # Project state, plans, templates and history
 ├── backend/
@@ -49,4 +47,4 @@ FlagForge/
 
 ## Evidence boundaries
 
-The updated `.gsd/STATE.md`, `.gsd/ROADMAP.md`, and `.gsd/REQUIREMENTS.md` summarize the existing 2026-11-28 QA report as historical evidence from `completion/final-readiness`; they do not claim that those tests were rerun on this documentation branch. Fresh checks for this branch are recorded with the pull request and final response.
+The `.gsd/` directory remains the project-state and requirements record. No bundled `.agent/` or `.agents/` workflow/skill directories are required for application runtime or CI.
