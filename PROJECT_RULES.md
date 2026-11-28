@@ -87,7 +87,6 @@ Workflows should prefer portable commands or show correct PowerShell and POSIX e
 
 - PROJECT_RULES.md: canonical development rules
 - .gsd/: project state, requirements, roadmap and historical plans
-- .gsd/: project state, requirements, roadmap and historical plans
 - .gemini/: optional Gemini-specific guidance
 - docs/development/: model-independent workflow notes and optional AI tooling guidance
 - Bundled Antigravity slash-command and subagent folders are intentionally not shipped.
