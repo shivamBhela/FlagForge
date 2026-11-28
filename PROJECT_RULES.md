@@ -53,7 +53,7 @@ When delegation is used:
 - Review its actual changes and verification before accepting them.
 - Do not claim delegated work that did not happen.
 
-The reusable delegation guidance is in .agents/skills/subagent-delegation/SKILL.md.
+No repository-bundled subagent definitions or reusable agent skills are shipped. Use `.gsd/` for project state and requirements; external coding-agent tooling is optional and must not be assumed.
 
 ## Plans, phases and parallel work
 
@@ -86,8 +86,9 @@ Workflows should prefer portable commands or show correct PowerShell and POSIX e
 ## Repository structure
 
 - PROJECT_RULES.md: canonical development rules
-- .agent/workflows/: Antigravity slash-command workflows
-- .agents/agents/ and .agents/skills/: optional agents and reusable skills
+- .gsd/: project state, requirements, roadmap and historical plans
+- .gemini/: optional Gemini-specific guidance
+- Bundled Antigravity slash-command and subagent folders are intentionally not shipped.
 - .gemini/: Gemini-specific guidance
 - .gsd/: project state, requirements, roadmap and historical plans
 - docs/development/: development conventions and AI tooling notes
