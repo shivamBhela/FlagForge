@@ -1,6 +1,6 @@
 import ast
+import asyncio
 import io
-import os
 import re
 import stat
 import uuid
@@ -218,14 +218,14 @@ class CodeScanner:
         return owner, repo
 
     @staticmethod
-    def fetch_public_github_zip(repository_url: str, ref: Optional[str] = None) -> bytes:
+    def fetch_public_github_zip(repository_url: str, ref: Optional[str] = None, github_token: Optional[str] = None) -> bytes:
         """Securely downloads a GitHub repository source zipball.
 
         Enforces:
         - Strict https scheme and github.com host validation
         - Safe redirect host whitelist
         - Download size limit (50 MB)
-        - Least-privilege GITHUB_TOKEN support
+        - Optional organization-scoped GitHub token; never reads process-wide credentials
         """
         owner, repo = CodeScanner.validate_public_github_repository_url(repository_url)
 
@@ -240,7 +240,7 @@ class CodeScanner:
             "Accept": "application/vnd.github+json",
             "User-Agent": "FlagForge/0.1.0",
         }
-        token = os.environ.get("GITHUB_TOKEN")
+        token = github_token
         current_url = url
         opener = urllib.request.build_opener(_NoRedirectHandler())
         try:
@@ -279,9 +279,9 @@ class CodeScanner:
                         current_url = next_url
                         continue
                     if exc.code in (401, 403):
-                        raise ValueError("GitHub denied repository access. Private repositories require a valid GITHUB_TOKEN.") from exc
+                        raise ValueError("GitHub denied repository access. For a private repository, connect this exact repository to the organization through its GitHub integration with Contents: read permission.") from exc
                     if exc.code == 404:
-                        raise ValueError(f"GitHub repository {owner}/{repo} (ref: {target_ref}) was not found or is inaccessible.") from exc
+                        raise ValueError(f"GitHub repository {owner}/{repo} (ref: {target_ref}) was not found or is inaccessible. Private repositories require a matching organization-scoped GitHub connection.") from exc
                     raise ValueError(f"GitHub archive request failed with HTTP {exc.code}.") from exc
 
                 with response:
@@ -387,10 +387,7 @@ class CodeScanner:
         return None
 
     def scan_python_content(self, content: str, file_path: str) -> List[Dict[str, Any]]:
-        """Parses Python source using the native AST engine and extracts feature flag references.
-
-        Does NOT fall back to JavaScript regex if Python syntax is invalid.
-        """
+        """Parse Python with AST and track actual Flagsmith clients and flag containers."""
         findings = []
         try:
             tree = ast.parse(content, filename=file_path)
@@ -399,9 +396,14 @@ class CodeScanner:
             return findings
 
         lines = content.splitlines()
-        client_names = {"flagsmith"}
+        client_names: set[str] = {"flagsmith"}
+        client_attributes: set[str] = set()
         constructor_names: set[str] = set()
-        function_aliases: set[str] = set()
+        direct_function_aliases: set[str] = set()
+        factory_function_aliases: set[str] = set()
+        client_methods = {"has_feature", "is_feature_enabled", "is_enabled", "get_feature_value", "feature_state"}
+        container_factories = {"get_environment_flags", "get_identity_flags"}
+
         for item in ast.walk(tree):
             if isinstance(item, ast.Import):
                 for imported in item.names:
@@ -413,7 +415,41 @@ class CodeScanner:
                     if imported.name in {"Flagsmith", "FlagsmithClient", "FlagsmithEnvironment"}:
                         constructor_names.add(alias)
                     elif imported.name in {"has_feature", "is_feature_enabled", "get_feature_value"}:
-                        function_aliases.add(alias)
+                        direct_function_aliases.add(alias)
+                    elif imported.name in container_factories:
+                        factory_function_aliases.add(alias)
+
+        def expression_key(expr: ast.AST) -> Optional[str]:
+            if isinstance(expr, ast.Name):
+                return expr.id
+            if isinstance(expr, ast.Attribute):
+                try:
+                    return ast.unparse(expr)
+                except (AttributeError, ValueError):
+                    return None
+            return None
+
+        def is_client_expression(expr: ast.AST) -> bool:
+            if isinstance(expr, ast.Name):
+                return expr.id in client_names
+            if isinstance(expr, ast.Attribute):
+                key = expression_key(expr)
+                return key in client_attributes if key else False
+            return False
+
+        def add_client_target(target: ast.AST) -> bool:
+            key = expression_key(target)
+            if not key:
+                return False
+            if isinstance(target, ast.Name):
+                before = len(client_names)
+                client_names.add(key)
+                return len(client_names) != before
+            if isinstance(target, ast.Attribute):
+                before = len(client_attributes)
+                client_attributes.add(key)
+                return len(client_attributes) != before
+            return False
 
         def called_constructor(call: ast.Call) -> bool:
             func = call.func
@@ -422,79 +458,82 @@ class CodeScanner:
             return (
                 isinstance(func, ast.Attribute)
                 and func.attr in {"Flagsmith", "FlagsmithClient", "FlagsmithEnvironment"}
-                and isinstance(func.value, ast.Name)
-                and func.value.id in client_names
+                and is_client_expression(func.value)
             )
 
-        for item in ast.walk(tree):
-            if isinstance(item, (ast.Assign, ast.AnnAssign)):
+        assignments = [item for item in ast.walk(tree) if isinstance(item, (ast.Assign, ast.AnnAssign))]
+        changed = True
+        while changed:
+            changed = False
+            for item in assignments:
                 value = item.value
-                if not isinstance(value, ast.Call) or not called_constructor(value):
-                    continue
                 targets = item.targets if isinstance(item, ast.Assign) else [item.target]
-                client_names.update(target.id for target in targets if isinstance(target, ast.Name))
+                is_client_value = False
+                if isinstance(value, ast.Call):
+                    func = value.func
+                    is_client_value = called_constructor(value) or (
+                        isinstance(func, ast.Attribute)
+                        and func.attr in container_factories
+                        and is_client_expression(func.value)
+                    ) or (
+                        isinstance(func, ast.Name)
+                        and func.id in factory_function_aliases
+                    )
+                elif isinstance(value, (ast.Name, ast.Attribute)):
+                    is_client_value = is_client_expression(value)
+                if is_client_value:
+                    for target in targets:
+                        changed = add_client_target(target) or changed
 
         class FlagVisitor(ast.NodeVisitor):
             def __init__(self):
                 self.current_scope = None
 
             def visit_FunctionDef(self, node):
-                prev = self.current_scope
+                previous = self.current_scope
                 self.current_scope = node.name
                 self.generic_visit(node)
-                self.current_scope = prev
+                self.current_scope = previous
 
             def visit_AsyncFunctionDef(self, node):
                 self.visit_FunctionDef(node)
 
             def visit_ClassDef(self, node):
-                prev = self.current_scope
+                previous = self.current_scope
                 self.current_scope = node.name
                 self.generic_visit(node)
-                self.current_scope = prev
+                self.current_scope = previous
 
             def visit_Call(self, node):
                 flag_key = None
                 confidence = 1.0
-
                 if isinstance(node.func, ast.Attribute):
-                    attr_name = node.func.attr
-                    if (
-                        attr_name in {"has_feature", "is_feature_enabled", "is_enabled", "get_feature_value", "feature_state"}
-                        and isinstance(node.func.value, ast.Name)
-                        and node.func.value.id in client_names
-                    ):
-                        if node.args:
-                            arg0 = node.args[0]
-                            if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
-                                flag_key = arg0.value
-                            else:
-                                confidence = 0.5
-                elif isinstance(node.func, ast.Name):
-                    if node.func.id in function_aliases:
-                        if node.args:
-                            arg0 = node.args[0]
-                            if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
-                                flag_key = arg0.value
-                            else:
-                                confidence = 0.5
-
+                    if node.func.attr in client_methods and is_client_expression(node.func.value) and node.args:
+                        first_arg = node.args[0]
+                        if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+                            flag_key = first_arg.value
+                        else:
+                            confidence = 0.5
+                elif isinstance(node.func, ast.Name) and node.func.id in direct_function_aliases and node.args:
+                    first_arg = node.args[0]
+                    if isinstance(first_arg, ast.Constant) and isinstance(first_arg.value, str):
+                        flag_key = first_arg.value
+                    else:
+                        confidence = 0.5
                 if flag_key is not None or confidence < 1.0:
-                    line_no = getattr(node, "lineno", 1)
-                    snippet = lines[line_no - 1].strip() if 0 <= line_no - 1 < len(lines) else ""
+                    line_number = getattr(node, "lineno", 1)
+                    snippet = lines[line_number - 1].strip() if 0 < line_number <= len(lines) else ""
                     findings.append({
                         "flag_key": flag_key or "[dynamic_reference]",
                         "file_path": file_path,
-                        "line_number": line_no,
+                        "line_number": line_number,
                         "symbol_name": self.current_scope or "module_scope",
                         "parser_confidence": confidence,
                         "evidence_snippet": snippet,
                     })
-
                 self.generic_visit(node)
 
-        visitor = FlagVisitor()
-        visitor.visit(tree)
+        FlagVisitor().visit(tree)
         return findings
 
     def scan_regex_content(self, content: str, file_path: str) -> List[Dict[str, Any]]:
@@ -656,6 +695,30 @@ class CodeScanner:
                 scan_call(opening, token["line"], scopes[-1], is_hook)
         return findings
 
+    async def load_repository_sources(
+        self, repository_url: str, ref: str, github_token: Optional[str] = None
+    ) -> tuple[Dict[str, str], Optional[str]]:
+        """Fetch and parse a bounded GitHub archive without blocking the event loop."""
+        if github_token is None:
+            archive = await asyncio.to_thread(self.fetch_public_github_zip, repository_url, ref)
+        else:
+            archive = await asyncio.to_thread(self.fetch_public_github_zip, repository_url, ref, github_token)
+        files, archive_sha = await asyncio.gather(
+            asyncio.to_thread(self.extract_source_files_from_zip, archive),
+            asyncio.to_thread(self.extract_archive_commit_sha, archive),
+        )
+        return files, archive_sha
+
+    def scan_source_files(self, files_to_scan: Dict[str, str]) -> List[Dict[str, Any]]:
+        """Run CPU-bound language parsing outside the async event loop."""
+        findings: List[Dict[str, Any]] = []
+        for file_path, source in files_to_scan.items():
+            if file_path.endswith(".py"):
+                findings.extend(self.scan_python_content(source, file_path))
+            else:
+                findings.extend(self.scan_regex_content(source, file_path))
+        return findings
+
     async def execute_scan(
         self,
         repository_id: uuid.UUID,
@@ -663,6 +726,7 @@ class CodeScanner:
         branch: str = "main",
         custom_files: Optional[Dict[str, str]] = None,
         background_job_id: Optional[uuid.UUID] = None,
+        github_token: Optional[str] = None,
     ) -> Scan:
         """Executes a code scan across supplied or live repository source files and records references."""
         if background_job_id is not None:
@@ -706,23 +770,16 @@ class CodeScanner:
             if custom_files:
                 files_to_scan = custom_files
             else:
-                # Real repository archive download
                 target_ref = commit_sha if commit_sha and commit_sha != "HEAD" else target_branch
-                zip_data = self.fetch_public_github_zip(repo.repo_url, ref=target_ref)
-                files_to_scan = self.extract_source_files_from_zip(zip_data)
-                archive_sha = self.extract_archive_commit_sha(zip_data)
+                files_to_scan, archive_sha = await self.load_repository_sources(
+                    repo.repo_url, target_ref, github_token=github_token
+                )
                 if archive_sha:
                     scan.commit_sha = archive_sha
                 if not files_to_scan:
                     raise ValueError(f"No scannable source code files (.py, .ts, .tsx, .js) found in repository {repo.name}.")
 
-            all_findings = []
-            for file_path, content in files_to_scan.items():
-                if file_path.endswith(".py"):
-                    findings = self.scan_python_content(content, file_path)
-                else:
-                    findings = self.scan_regex_content(content, file_path)
-                all_findings.extend(findings)
+            all_findings = await asyncio.to_thread(self.scan_source_files, files_to_scan)
 
             # Persist findings into flag_references
             for f in all_findings:

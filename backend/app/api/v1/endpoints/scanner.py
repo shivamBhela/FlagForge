@@ -9,6 +9,8 @@ from app.models.organization import OrganizationMember
 from app.models.code_intelligence import Repository, Scan, FlagReference
 from app.models.project import Project
 from app.services.scanner import CodeScanner
+from app.services.scanner_auth import get_organization_repository_token
+from app.services.github_client import GitHubApiError
 from app.api.deps import require_org_member, require_org_admin, require_org_developer
 
 router = APIRouter()
@@ -134,11 +136,17 @@ async def trigger_scan(
             detail="Repository not found in this organization",
         )
 
+    try:
+        github_token = await get_organization_repository_token(db, org_id, repo.repo_url)
+    except GitHubApiError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
     scanner = CodeScanner(db=db, organization_id=org_id)
     scan = await scanner.execute_scan(
         repository_id=repo_id,
         commit_sha=scan_in.commit_sha,
         branch=scan_in.branch or repo.default_branch or "main",
+        github_token=github_token,
     )
     return scan
 

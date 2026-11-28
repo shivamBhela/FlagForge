@@ -143,12 +143,23 @@ def test_archive_ref_is_encoded_and_token_is_not_forwarded_to_codeload(monkeypat
                 raise HTTPError(request.full_url, 302, "Found", headers, io.BytesIO(b""))
             return Response(b"archive")
 
-    monkeypatch.setenv("GITHUB_TOKEN", "test-only-token")
+    # A process-wide token must never be shared across organization scans.
+    monkeypatch.setenv("GITHUB_TOKEN", "global-shared-token-must-be-ignored")
     with patch.object(scanner_module.urllib.request, "build_opener", return_value=RedirectThenArchiveOpener()):
         assert CodeScanner.fetch_public_github_zip("https://github.com/owner/repo", ref="feature/branch") == b"archive"
 
     assert "feature%2Fbranch" in requests[0].full_url
-    assert requests[0].get_header("Authorization") == "Bearer test-only-token"
+    assert requests[0].get_header("Authorization") is None
+    assert requests[1].get_header("Authorization") is None
+
+    requests.clear()
+    with patch.object(scanner_module.urllib.request, "build_opener", return_value=RedirectThenArchiveOpener()):
+        assert CodeScanner.fetch_public_github_zip(
+            "https://github.com/owner/repo",
+            ref="feature/branch",
+            github_token="organization-scoped-token",
+        ) == b"archive"
+    assert requests[0].get_header("Authorization") == "Bearer organization-scoped-token"
     assert requests[1].get_header("Authorization") is None
 
 

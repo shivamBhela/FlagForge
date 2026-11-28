@@ -272,3 +272,48 @@ def test_dependency_engine_service_inference_and_idempotence():
     assert infer_service_from_path("frontend/src/index.tsx") == "frontend"
     assert infer_service_from_path("random_script.py") == "UNCLASSIFIED"
     assert infer_service_from_path("random_script.py", repo_name="payment-service") == "payment-service"
+
+
+def test_python_scanner_tracks_environment_identity_flag_containers_and_self_attributes():
+    scanner = CodeScanner(db=None, organization_id=uuid.uuid4())
+    source = '''
+import flagsmith
+from flagsmith import Flagsmith as Client
+
+flags = flagsmith.get_environment_flags()
+flags.is_enabled_example = None
+flags.is_feature_enabled("a")
+flags.get_feature_value("b")
+
+class Checkout:
+    def __init__(self):
+        self.fs = flagsmith.get_identity_flags()
+        self.client = Client(environment_key="test")
+
+    def is_enabled(self):
+        self.fs.is_feature_enabled("c")
+        self.fs.get_feature_value("d")
+        self.client.is_feature_enabled("e")
+'''
+    findings = scanner.scan_python_content(source, "services/checkout.py")
+    assert [item["flag_key"] for item in findings] == ["a", "b", "c", "d", "e"]
+    assert all(item["parser_confidence"] == 1.0 for item in findings)
+    assert [item["symbol_name"] for item in findings] == [
+        "module_scope", "module_scope", "is_enabled", "is_enabled", "is_enabled"
+    ]
+
+
+def test_python_scanner_does_not_treat_logger_or_unrelated_factory_methods_as_flags():
+    scanner = CodeScanner(db=None, organization_id=uuid.uuid4())
+    source = '''
+import logging
+logger = logging.getLogger(__name__)
+logger.is_enabled("debug")
+logger.get_environment_flags()
+class Other:
+    def is_feature_enabled(self, key):
+        return key
+other = Other()
+other.is_feature_enabled("not_a_flag")
+'''
+    assert scanner.scan_python_content(source, "services/logging.py") == []
