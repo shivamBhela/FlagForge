@@ -1,7 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
-import { api } from "./api";
+import React, { createContext, useCallback, useContext, useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { ApiError, api } from "./api";
 
 interface User {
   id: string;
@@ -34,10 +35,20 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [currentOrg, setCurrentOrg] = useState<Organization | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+
+  const clearSession = useCallback(() => {
+    localStorage.removeItem("ff_access_token");
+    localStorage.removeItem("ff_refresh_token");
+    localStorage.removeItem("ff_current_org_id");
+    setUser(null);
+    setOrganizations([]);
+    setCurrentOrg(null);
+  }, []);
 
   const loadUserData = async () => {
     try {
@@ -62,19 +73,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem("ff_current_org_id", orgs[0].id);
       }
     } catch (err) {
-      localStorage.removeItem("ff_access_token");
-      localStorage.removeItem("ff_refresh_token");
-      setUser(null);
-      setOrganizations([]);
-      setCurrentOrg(null);
+      // A transient/aborted organization request must not invalidate a good
+      // session. Clear persisted credentials only when the API rejects the
+      // access token itself.
+      if (err instanceof ApiError && err.status === 401) clearSession();
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    loadUserData();
-  }, []);
+    let ignore = false;
+    const restoreSession = async () => {
+      try {
+        const token = localStorage.getItem("ff_access_token");
+        if (!token) return;
+        const [profile, orgs] = await Promise.all([
+          api.auth.me(),
+          api.organizations.list(),
+        ]);
+        if (ignore) return;
+        setUser(profile);
+        setOrganizations(orgs);
+        const savedOrgId = localStorage.getItem("ff_current_org_id");
+        const matched = orgs.find((org) => org.id === savedOrgId);
+        const selectedOrg = matched ?? orgs[0] ?? null;
+        setCurrentOrg(selectedOrg);
+        if (selectedOrg && selectedOrg.id !== savedOrgId) {
+          localStorage.setItem("ff_current_org_id", selectedOrg.id);
+        }
+      } catch (error) {
+        if (!ignore && error instanceof ApiError && error.status === 401) clearSession();
+      } finally {
+        if (!ignore) setIsLoading(false);
+      }
+    };
+    void restoreSession();
+    return () => {
+      ignore = true;
+    };
+  }, [clearSession]);
 
   const handleSetCurrentOrg = (org: Organization) => {
     setCurrentOrg(org);
@@ -94,13 +132,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = () => {
-    localStorage.removeItem("ff_access_token");
-    localStorage.removeItem("ff_refresh_token");
-    localStorage.removeItem("ff_current_org_id");
-    setUser(null);
-    setOrganizations([]);
-    setCurrentOrg(null);
-    window.location.href = "/login";
+    clearSession();
+    router.replace("/login");
   };
 
   const refreshOrganizations = async () => {

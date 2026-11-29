@@ -1,3 +1,6 @@
+import io
+import zipfile
+
 import pytest
 from conftest import TestingSessionLocal
 from app.services.scanner import CodeScanner
@@ -13,7 +16,7 @@ def test_dependency_edge_node_columns_share_the_postgres_enum():
     assert target_type.name == source_type.name
 
 
-def test_code_scanner_and_dependency_graph(client):
+def test_code_scanner_and_dependency_graph(client, monkeypatch):
     # 1. Register & login
     client.post("/api/v1/auth/register", json={"email": "scanner.dev@flagforge.io", "password": "Password123!", "full_name": "Scanner Dev"})
     token = client.post("/api/v1/auth/login", json={"email": "scanner.dev@flagforge.io", "password": "Password123!"}).json()["access_token"]
@@ -50,9 +53,18 @@ export function Checkout() {
 }
         """,
     }
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as source_zip:
+        for path, source in custom_code.items():
+            source_zip.writestr(f"web-storefront-abc1234/{path}", source)
+    monkeypatch.setattr(
+        CodeScanner,
+        "fetch_public_github_zip",
+        staticmethod(lambda repository_url, ref=None: archive.getvalue()),
+    )
     res_scan = client.post(
         f"/api/v1/organizations/{org_id}/repositories/{repo_id}/scan",
-        json={"commit_sha": "abc1234", "branch": "main", "custom_files": custom_code},
+        json={"commit_sha": "abc1234", "branch": "main"},
         headers=headers,
     )
     assert res_scan.status_code == 200

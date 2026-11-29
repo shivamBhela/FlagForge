@@ -136,11 +136,14 @@ export const api = {
       }),
   },
   flagsmith: {
-    testConnection: (payload: { api_url: string; token: string; connection_type?: string }) =>
-      apiFetch<{ ok: boolean; message: string; projects_count: number; latency_ms: number }>("/api/v1/flagsmith/test", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
+    testConnection: (orgId: string, payload: { api_url: string; token: string; connection_type?: string }) =>
+      apiFetch<{ ok: boolean; message: string; projects_count: number; latency_ms: number }>(
+        `/api/v1/flagsmith/organizations/${orgId}/test`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      ),
     listConnections: (orgId: string) =>
       apiFetch<any[]>(`/api/v1/flagsmith/organizations/${orgId}/flagsmith/connections`),
     createConnection: (orgId: string, payload: { name: string; api_url: string; token: string; connection_type: string; webhook_secret?: string }) =>
@@ -189,7 +192,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload),
       }),
-    triggerScan: (orgId: string, repoId: string, payload?: { commit_sha?: string; branch?: string; custom_files?: Record<string, string> }) =>
+    triggerScan: (orgId: string, repoId: string, payload?: { commit_sha?: string; branch?: string }) =>
       apiFetch<any>(`/api/v1/organizations/${orgId}/repositories/${repoId}/scan`, {
         method: "POST",
         body: JSON.stringify(payload || {}),
@@ -254,8 +257,8 @@ export const api = {
       apiFetch<any[]>(`/api/v1/organizations/${orgId}/rollback-actions`),
     listAuditLogs: (orgId: string) =>
       apiFetch<any[]>(`/api/v1/organizations/${orgId}/audit-logs`),
-    explain: (orgId: string, flagKey: string, environmentName?: string, score?: number) =>
-      apiFetch<any>(`/api/v1/organizations/${orgId}/incidents/explain?flag_key=${flagKey}&environment_name=${environmentName || "production"}&score=${score || 85}`),
+    explain: (orgId: string, flagKey: string, environmentName?: string) =>
+      apiFetch<any>(`/api/v1/organizations/${orgId}/incidents/explain?flag_key=${encodeURIComponent(flagKey)}&environment_name=${encodeURIComponent(environmentName || "production")}`),
   },
   cleanup: {
     getStaleFlags: (orgId: string) =>

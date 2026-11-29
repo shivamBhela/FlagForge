@@ -1,22 +1,23 @@
 # Current Verification and Follow-up
 
-## Verified on 2026-11-26
+## Latest recorded QA — 2026-11-29
 
-- [x] Compose configuration and health check: 10 long-running services healthy; both migration jobs exit 0.
-- [x] FlagForge migration head `009_encrypt_webhook_secrets`.
-- [x] API-container backend suite: 35 passed, one upstream Starlette/httpx deprecation warning.
-- [x] TypeScript check, Next.js 16 production build, and npm audit with zero vulnerabilities.
-- [x] Headed Chromium workflow across all 18 routes; auth, persistence, org/project/environment, synthetic Chaos, filters, mobile viewport and error checks.
-- [x] Local Flagsmith Staging signed webhook test and real flag-change/restore delivery; state read-back confirmed; temporary webhook and secret cleaned up.
-- [x] GitHub PR workflow implementation and mocked API/tenant tests; live GitHub remains blocked by missing credentials.
-- [x] Local Redis worker/restart recovery, Flagsmith sync, OTLP persistence, Monitor and Risk Engine evidence from prior QA runs.
-- [x] Setup script checks `.env`-configured ports; Compose supports isolated project names and generated service names.
+Fresh local verification is recorded in [the verification report](../docs/VERIFICATION_REPORT.md) against application/test commit `845285f1d77d196d49f4b26af0792012fe256c2d`. It includes 72 backend tests, 15 CLI tests, 3 setup/script tests passed and 1 Windows-only skip, frontend lint/typecheck/build/audit, headed Chromium E2E, Docker health, migration head, worker recovery, and synthetic OTLP flow. The linked report distinguishes mocked, synthetic, skipped, failed harness attempts, and untested external integrations. It is not a production-readiness claim.
 
-## Pending
+The five-repository public scanner observations are in [the scanner report](../docs/MULTI_REPO_SCANNING_REPORT.md). Repositories were pinned to upstream commit SHAs. The run is not an accuracy benchmark and does not establish live Flagsmith connectivity.
 
-- [x] Run documented setup in a clean isolated checkout with separate volumes; retain the existing default volumes.
-- [x] Update reports with clean-checkout result. Commit the final evidence docs after restoring and verifying the default deployment.
-- [ ] Reduce the 34 ESLint findings (15 state-in-effect, 14 dependency arrays, two internal navigation, two unescaped-text and one immutability). Do not weaken lint rules to clear the count.
-- [ ] Verify GitHub integration against an explicitly authorized test repository when credentials are configured.
-- [ ] Do not enable remote rollback until provider concurrency/conditional-write semantics, approval, audit and read-after-write can be safely guaranteed.
-- [ ] Verify provider retry behavior, TLS/ingress, backup restoration and production deployment controls before any external exposure.
+## Remaining verification
+
+- [ ] Connect a dedicated QA Flagsmith instance using freshly rotated, non-production credentials; verify project/environment discovery, synchronization, a controlled test flag change, and webhook delivery. No live provider connection was available in the latest run.
+- [ ] Run a live CLI environment comparison with authorized non-production environments. Existing tests use mocked provider responses.
+- [ ] Verify FlagForge's Cleanup-to-GitHub-PR workflow against an authorized test repository. Existing workflow evidence is mocked; repository publication is a separate integration.
+- [ ] Keep provider rollback disabled (HTTP 501) until safe concurrency and read-after-write guarantees are established.
+- [ ] Verify TLS/public ingress, production recovery, high availability, load capacity, and independent security review before any production exposure.
+- [ ] Keep public hosting local-only unless a separately approved deployment is implemented; no public URL is claimed.
+
+## Data and safety boundaries
+
+- Chaos Lab scenarios and seeded records are synthetic Staging data; no provider flag was changed and no production simulation ran.
+- Demo-app telemetry is synthetic test traffic. It does not represent users or production. A blank Monitor view is not proof of healthy telemetry.
+- Test-only organization/project records remain in the local database. Existing Docker volumes were preserved.
+- Live Flagsmith connectivity, live webhook delivery, and public hosting remain unverified.

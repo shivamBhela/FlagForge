@@ -59,7 +59,8 @@ class RiskAssessment(Base, UUIDMixin, TimestampMixin):
     error_anomaly_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     latency_anomaly_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     criticality_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    velocity_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # NULL means rollout history was unavailable; this column never stores a fake measurement.
+    velocity_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     factors: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     recommended_action: Mapped[str] = mapped_column(String(100), default="ALLOW_ROLLOUT", nullable=False)

@@ -1,30 +1,24 @@
 # Known Limitations
 
-This report separates live local verification from mocked, synthetic and unavailable integrations. See the [final readiness report](FINAL_COMPETITION_READINESS_REPORT.md) for current evidence.
+FlagForge is a local prototype and demonstration project. This page records boundaries that affect how its capabilities should be described.
 
-## High
+## Product and integration boundaries
 
-- **Production deployment hardening is incomplete.** This Compose stack is local-development oriented. Public TLS/ingress, backup and restore drills, high availability, key rotation/expiry procedures and an independent security review have not been verified. Do not expose this stack publicly.
-- **GitHub PR creation is implemented but live use is unverified.** No GitHub App installation or authorized test repository credentials are configured. Authentication, repository listing and PR lifecycle are covered by mocked tests only; no external repository was contacted.
+- **Flagsmith connection:** CI uses isolated test services and does not authenticate to a live Flagsmith instance. Earlier local Staging discovery, synchronization and signed-webhook checks are historical evidence, not a fresh result for every branch update.
+- **Private repository scanning:** scanner credentials are resolved from the requesting organization's GitHub integration and exact selected repository. Automated tests cover tenant/repository scoping; live private-repository authorization has not been independently verified.
+- **Scanner accuracy:** source detection is heuristic and language/parser support is intentionally bounded. There is no broad precision/recall benchmark.
+- **Cleanup Studio:** analysis and draft preview are implemented, but FlagForge's own live cleanup-to-GitHub-PR lifecycle remains unverified against external credentials.
+- **Telemetry:** runtime views require authenticated OpenTelemetry observations. No data means insufficient evidence; it must not be interpreted as healthy.
+- **Chaos Lab:** scenarios are synthetic and do not generate load or mutate Flagsmith state.
+- **Rollback:** disabled for safety. The endpoint returns HTTP `501` because race-safe conditional writes have not been established.
 
-## Medium
+## Deployment and operations
 
-- **Remote rollback is disabled for safety.** The pinned Flagsmith API accepts environment-scoped feature-state writes, but this deployment has not established a conditional-write/concurrency guarantee that would let FlagForge promise race-safe restoration after an incident. The Guardian endpoint returns HTTP 501 without mutating the provider. Risk evaluation remains advisory.
-- **Worker job coverage is limited.** Redis Streams handlers cover Flagsmith sync and repository scans. Dependency graph generation, telemetry aggregation, risk evaluation and cleanup analysis remain synchronous local operations.
-- **Chaos Lab is synthetic.** It changes no provider state and sends no load. Its UI identifies the scenario as simulated and confines the scenario label to Staging.
-- **Installation testing is same-host only.** A fresh isolated checkout with separate Compose volumes passed the documented setup, migrations, health checks and browser workflow on this Windows/Docker Desktop host. A second physical machine was not available.
-- **Flagsmith retry semantics are not fully verified.** A real provider test event and real Staging flag changes were delivered and processed. Provider retry/backoff behavior under callback outage and duplicate provider retry delivery were not tested.
-- **Provider-specific rollback and external GitHub lifecycle are unverified.** No remote rollback is enabled and no GitHub credentials were available.
+- The documented Docker Compose setup is local-development oriented. There is no public hosted instance.
+- Public TLS/ingress, multi-node high availability, production load/soak testing and independent penetration testing are not verified.
+- Production secret storage/rotation, operational backup/restore procedures and incident response need deployment-specific design and testing.
+- Installation evidence is limited to the available Windows/Docker Desktop host; a separate physical-machine verification is not claimed.
 
-## Low
+## Verification
 
-- The backend suite emits a Starlette/httpx test-client deprecation warning.
-- Compose defaults use nonstandard local PostgreSQL and Redis host ports to avoid common service collisions; the setup script now checks configured host ports.
-- Browser QA and scanner/chaos/cleanup examples use synthetic QA records where identified. They are not customer or production data.
-
-## Explicitly unverified
-
-- GitHub App/token authentication against GitHub, authorized repository listing, actual branch/commit/PR creation and PR status refresh.
-- Provider conditional-write semantics for rollback under concurrent changes.
-- Flagsmith webhook delivery retries and outage recovery behavior.
-- Public TLS, backup restore, multi-node deployment, production load and independent penetration testing.
+The [GitHub Actions CI workflow](https://github.com/shivamBhela/FlagForge/actions/workflows/ci.yml) is the source of truth for the latest branch commit. It checks backend/setup tests, CLI tests, frontend lint/type/build/audit, an isolated Docker/Playwright workflow, Compose configuration and repository hygiene. Do not reuse test counts or green status from an older run when evaluating a newer commit.

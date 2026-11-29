@@ -114,3 +114,6 @@ class OrgMembershipChecker:
 require_org_member = OrgMembershipChecker()
 require_org_admin = OrgMembershipChecker(allowed_roles=[OrgRole.OWNER, OrgRole.ADMIN])
 require_org_owner = OrgMembershipChecker(allowed_roles=[OrgRole.OWNER])
+require_org_developer = OrgMembershipChecker(
+    allowed_roles=[OrgRole.OWNER, OrgRole.ADMIN, OrgRole.DEVELOPER]
+)

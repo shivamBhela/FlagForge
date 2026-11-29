@@ -19,6 +19,7 @@ from app.models.code_intelligence import Repository
 from app.models.flagsmith import FlagsmithConnection, SyncTrigger
 from app.services.flagsmith_sync import FlagsmithSyncEngine
 from app.services.scanner import CodeScanner
+from app.services.scanner_auth import get_organization_repository_token
 from app.services.job_queue import GROUP, MAX_ATTEMPTS, STREAM
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -74,12 +75,15 @@ async def run_job(redis: Redis, fields: dict[str, str]) -> None:
                 ))).scalar_one_or_none()
                 if repository is None:
                     raise ValueError("Repository does not belong to the job organization")
+                github_token = await get_organization_repository_token(
+                    db, organization_id, repository.repo_url
+                )
                 scan = await CodeScanner(db=db, organization_id=organization_id).execute_scan(
                     repository_id=repository_id,
                     commit_sha=payload.get("commit_sha", "HEAD"),
                     branch=payload.get("branch", repository.default_branch),
-                    custom_files=payload.get("custom_files"),
                     background_job_id=job_id,
+                    github_token=github_token,
                 )
                 output = {"scan_id": str(scan.id), "status": scan.status.value,
                           "references_found": scan.findings_count}

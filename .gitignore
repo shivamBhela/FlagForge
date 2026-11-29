@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+.flagforge/
 *.local
 
 # Python
@@ -28,6 +29,7 @@ sdist/
 var/
 wheels/
 *.egg-info/
+*.tsbuildinfo
 .installed.cfg
 *.egg
 .pytest_cache/
@@ -58,3 +60,6 @@ Thumbs.db
 # Playwright QA output
 frontend/test-results/
 frontend/playwright-report/
+
+# Local QA screenshots, recordings, and sensitive restore-test data
+artifacts/

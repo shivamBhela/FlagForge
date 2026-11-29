@@ -32,8 +32,32 @@ export default function ReleaseGuardianPage() {
   };
 
   useEffect(() => {
-    loadData();
+    if (!currentOrg) return;
+    let ignore = false;
+    const fetchData = async () => {
+      try {
+        const pol = await api.guardian.getPolicy(currentOrg.id);
+        const risk = await api.guardian.evaluateRisk(currentOrg.id, selectedFlag);
+        if (!ignore) {
+          setPolicy(pol);
+          setRiskAssessment(risk);
+        }
+      } catch {
+        // Keep the last successful assessment visible when a refresh fails.
+      }
+    };
+    void fetchData();
+    return () => {
+      ignore = true;
+    };
   }, [currentOrg, selectedFlag]);
+
+  const weights = riskAssessment?.factors?.model?.weights || {};
+  const weightPercent = (key: string, fallback: number) =>
+    Math.round(((weights[key] ?? fallback) as number) * 100);
+  const telemetrySufficient = riskAssessment?.factors?.telemetry_confidence === "SUFFICIENT";
+  const dependencyEvidence = riskAssessment?.factors?.dependency_impact;
+  const velocityEvidence = riskAssessment?.factors?.rollout_velocity;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -97,22 +121,31 @@ export default function ReleaseGuardianPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center text-xs font-mono">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center text-xs font-mono">
             <div className="p-3 rounded-lg bg-[#151e2e] border border-[#1e293b]">
-              <div className="text-slate-400 text-[10px]">Dep Impact (30%)</div>
-              <div className="text-white font-bold mt-1">{riskAssessment.dependency_score}</div>
+              <div className="text-slate-400 text-[10px]">Dependency ({weightPercent("dependency_impact", 0.30)}%)</div>
+              <div className="text-white font-bold mt-1">{dependencyEvidence?.value ?? "Unavailable"}</div>
+              <div className="text-slate-500 text-[9px] mt-1">Score input: {dependencyEvidence?.score_input ?? riskAssessment.dependency_score}; {dependencyEvidence?.evidence_status || "unknown"} evidence</div>
             </div>
             <div className="p-3 rounded-lg bg-[#151e2e] border border-[#1e293b]">
-              <div className="text-slate-400 text-[10px]">Error Anomaly (25%)</div>
-              <div className="text-white font-bold mt-1">{riskAssessment.error_anomaly_score}</div>
+              <div className="text-slate-400 text-[10px]">Error anomaly ({weightPercent("error_anomaly", 0.25)}%)</div>
+              <div className="text-white font-bold mt-1">{telemetrySufficient ? riskAssessment.error_anomaly_score : "Unavailable"}</div>
+              <div className="text-slate-500 text-[9px] mt-1">{telemetrySufficient ? `Measured score: ${riskAssessment.error_anomaly_score}` : `Conservative score input: ${riskAssessment.error_anomaly_score}`}</div>
             </div>
             <div className="p-3 rounded-lg bg-[#151e2e] border border-[#1e293b]">
-              <div className="text-slate-400 text-[10px]">Latency Anomaly (20%)</div>
-              <div className="text-white font-bold mt-1">{riskAssessment.latency_anomaly_score}</div>
+              <div className="text-slate-400 text-[10px]">Latency anomaly ({weightPercent("latency_anomaly", 0.20)}%)</div>
+              <div className="text-white font-bold mt-1">{telemetrySufficient ? riskAssessment.latency_anomaly_score : "Unavailable"}</div>
+              <div className="text-slate-500 text-[9px] mt-1">{telemetrySufficient ? `Measured score: ${riskAssessment.latency_anomaly_score}` : `Conservative score input: ${riskAssessment.latency_anomaly_score}`}</div>
             </div>
             <div className="p-3 rounded-lg bg-[#151e2e] border border-[#1e293b]">
-              <div className="text-slate-400 text-[10px]">Criticality (15%)</div>
+              <div className="text-slate-400 text-[10px]">Criticality ({weightPercent("change_criticality", 0.15)}%)</div>
               <div className="text-white font-bold mt-1">{riskAssessment.criticality_score}</div>
+              <div className="text-slate-500 text-[9px] mt-1">{riskAssessment.factors?.change_criticality?.basis || "Environment heuristic"}</div>
+            </div>
+            <div className="p-3 rounded-lg bg-[#151e2e] border border-[#1e293b]">
+              <div className="text-slate-400 text-[10px]">Rollout velocity ({weightPercent("rollout_velocity", 0.10)}%)</div>
+              <div className="text-white font-bold mt-1">{velocityEvidence?.value ?? "Unavailable"}</div>
+              <div className="text-slate-500 text-[9px] mt-1">Conservative score input: {velocityEvidence?.score_input ?? riskAssessment.velocity_score}; {velocityEvidence?.evidence_status || "insufficient"} evidence</div>
             </div>
           </div>
         </div>

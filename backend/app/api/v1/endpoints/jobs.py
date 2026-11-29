@@ -2,7 +2,7 @@ import json
 import uuid
 from typing import Annotated, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,10 +20,11 @@ router = APIRouter()
 
 
 class ScanJobInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     repository_id: uuid.UUID
-    commit_sha: str = "HEAD"
-    branch: Optional[str] = None
-    custom_files: Optional[dict[str, str]] = None
+    commit_sha: str = Field(default="HEAD", min_length=1, max_length=40)
+    branch: Optional[str] = Field(default=None, min_length=1, max_length=100)
 
 
 class SyncJobInput(BaseModel):

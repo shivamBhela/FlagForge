@@ -13,7 +13,7 @@ from app.models.organization import Organization
 from app.models.project import Project
 from app.core.config import settings
 from app.services.telemetry_pipeline import TelemetryPipeline
-from app.api.deps import require_org_member
+from app.api.deps import require_org_member, require_org_admin
 
 router = APIRouter()
 
@@ -38,7 +38,7 @@ class MetricBatchInput(BaseModel):
 async def ingest_telemetry(
     org_id: uuid.UUID,
     batch: MetricBatchInput,
-    membership: Annotated[OrganizationMember, Depends(require_org_member)],
+    membership: Annotated[OrganizationMember, Depends(require_org_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     pipeline = TelemetryPipeline(db=db, organization_id=org_id)
@@ -80,8 +80,8 @@ async def ingest_otlp_metrics(
     except (ValueError, KeyError, TypeError):
         raise HTTPException(status_code=400, detail="Malformed OTLP metrics payload")
 
-    parsed: dict[uuid.UUID, list[dict[str, Any]]] = {}
-    project_ids: dict[uuid.UUID, uuid.UUID] = {}
+    parsed: dict[tuple[uuid.UUID, uuid.UUID], list[dict[str, Any]]] = {}
+    attributed_projects: set[tuple[uuid.UUID, uuid.UUID]] = set()
     try:
         for resource_entry in resource_metrics:
             resource = _attribute_map((resource_entry.get("resource") or {}).get("attributes", []))
@@ -91,7 +91,7 @@ async def ingest_otlp_metrics(
             environment_name = resource.get("deployment.environment")
             if not service_name or not environment_name:
                 raise ValueError("Missing service or environment resource attributes")
-            project_ids[org_id] = project_id
+            attributed_projects.add((org_id, project_id))
             for scope in resource_entry.get("scopeMetrics", []):
                 for metric in scope.get("metrics", []):
                     histogram = metric.get("histogram")
@@ -117,19 +117,22 @@ async def ingest_otlp_metrics(
                             "request_count": count, "error_count": count if code >= 500 else 0,
                             "latency_bucket_bounds": bounds, "latency_bucket_counts": counts,
                         }
-                        parsed.setdefault(org_id, []).append(item)
+                        parsed.setdefault((org_id, project_id), []).append(item)
     except (ValueError, KeyError, TypeError, OverflowError):
         raise HTTPException(status_code=422, detail="Invalid or incomplete OTLP resource or histogram attributes")
 
-    total = 0
-    for org_id, project_id in project_ids.items():
+    for org_id, project_id in attributed_projects:
         organization = (await db.execute(select(Organization).where(Organization.id == org_id))).scalar_one_or_none()
         project = (await db.execute(select(Project).where(
             Project.id == project_id, Project.organization_id == org_id,
         ))).scalar_one_or_none()
         if organization is None or project is None:
             raise HTTPException(status_code=422, detail="Telemetry organization/project attribution is unknown")
-        items = parsed.get(org_id, [])
-        if items:
+    total = 0
+    for org_id in {target[0] for target in attributed_projects}:
+        items = [item for (item_org, _), metric_batch in parsed.items() if item_org == org_id for item in metric_batch]
+        try:
             total += await TelemetryPipeline(db=db, organization_id=org_id).record_metrics_batch(items)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=422, detail="Invalid or incomplete OTLP histogram data") from exc
     return {"accepted": True, "persisted_histogram_points": total}

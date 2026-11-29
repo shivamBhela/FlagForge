@@ -50,7 +50,7 @@ async def list_projects(
 async def create_project(
     org_id: uuid.UUID,
     project_in: ProjectCreate,
-    membership: Annotated[OrganizationMember, Depends(require_org_member)],
+    membership: Annotated[OrganizationMember, Depends(require_org_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Creates a project under an organization with optional default environments."""
