@@ -1,14 +1,12 @@
-#                                    ⚒️ FlagForge
+ <div align="center">
 
-<div align="center">
+# ⚒️ FlagForge
 
-## Understand Every Flag. See the Impact. Release with Confidence.
+### Understand Every Flag. See the Impact. Release with Confidence.
 
 **An intelligent feature-flag analysis and release-safety platform built around Flagsmith.**
 
 Discover hidden dependencies. Visualize potential impact. Evaluate release risks. Make informed engineering decisions.
-
-<br/>
 
 [![CI](https://github.com/shivamBhela/FlagForge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shivamBhela/FlagForge/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
@@ -145,7 +143,7 @@ The Runtime Monitor provides visibility into:
 - Telemetry windows.
 - Feature-flag attribution.
 
-When telemetry is unavailable, FlagForge explicitly identifies the lack of evidence rather than reporting a misleading healthy state.
+When telemetry is unavailable, FlagForge identifies the lack of evidence rather than reporting a misleading healthy state.
 
 ## 7. Cleanup Studio — Manage Feature-Flag Technical Debt
 
@@ -204,6 +202,8 @@ flowchart TB
     CLI --> API
 ```
 
+FlagForge and the self-hosted Flagsmith service use separate PostgreSQL databases and communicate through the supported Flagsmith Management API.
+
 ## Technology Stack
 
 | Layer | Technologies |
@@ -217,8 +217,6 @@ flowchart TB
 | Testing | Pytest, unittest, Playwright |
 | Infrastructure | Docker, Docker Compose |
 | CLI | Python companion package |
-
-FlagForge and Flagsmith use separate databases and communicate through the supported Flagsmith Management API.
 
 ---
 
@@ -450,15 +448,13 @@ The project includes:
 
 FlagForge is designed to provide informed recommendations rather than silently make risky production changes.
 
-The documented local Docker deployment is intended for development and demonstration. Public ingress, TLS, high availability and independent penetration testing have not been verified.
+The documented Docker deployment is intended for development and demonstration. Public ingress, TLS, high availability and independent penetration testing have not been verified.
 
 For more information, see [Security Documentation](docs/SECURITY.md).
 
 ---
 
 # 📚 Documentation
-
-Explore the project documentation:
 
 | Documentation | Description |
 |---|---|
@@ -479,7 +475,7 @@ Explore the project documentation:
 
 ---
 
-# 🎯 Project Vision
+# 🎯 Our Vision
 
 FlagForge aims to make feature-flag management more intelligent, transparent and safer.
 
@@ -491,9 +487,9 @@ It helps development teams move from simply managing flags to understanding thei
 
 <div align="center">
 
-## ⚒️ FLAGFORGE
+# ⚒️ FLAGFORGE
 
-### Understand Your Flags. Visualize Your Impact. Release with Confidence.
+### Understand Every Flag. Visualize Your Impact. Release with Confidence.
 
 Built around [Flagsmith](https://github.com/Flagsmith/flagsmith).
 
