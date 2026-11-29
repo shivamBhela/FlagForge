@@ -1,29 +1,23 @@
 # Current Verification and Follow-up
 
-## Latest recorded QA — 2026-11-28
+## Latest recorded QA — 2026-11-29
 
-The local full Compose deployment recovered after a Docker Desktop/WSL restart without removing named volumes. Latest recorded full-stack results: 10 long-running services healthy, both migration jobs exited 0, Alembic head `009_encrypt_webhook_secrets`, backend 46 passed, CLI 12 passed, frontend lint/TypeScript/production build passed (20 routes), npm audit reported zero vulnerabilities, and headed Playwright passed (1 workflow; 19.8 seconds test, 25.6 seconds total). These are historical results from `completion/final-readiness` at `3d64c6d`, not a new run on this branch. See [end-to-end evidence](../docs/END_TO_END_TEST_REPORT.md).
+Fresh local verification is recorded in [the verification report](../docs/VERIFICATION_REPORT.md) against application/test commit `845285f1d77d196d49f4b26af0792012fe256c2d`. It includes 72 backend tests, 15 CLI tests, 3 setup/script tests passed and 1 Windows-only skip, frontend lint/typecheck/build/audit, headed Chromium E2E, Docker health, migration head, worker recovery, and synthetic OTLP flow. The linked report distinguishes mocked, synthetic, skipped, failed harness attempts, and untested external integrations. It is not a production-readiness claim.
 
-## Hygiene-branch checks (2026-11-28)
+The five-repository public scanner observations are in [the scanner report](../docs/MULTI_REPO_SCANNING_REPORT.md). Repositories were pinned to upstream commit SHAs. The run is not an accuracy benchmark and does not establish live Flagsmith connectivity.
 
-- Backend pytest: 35 passed after fixing the test fixture to meet the existing production configuration validator.
-- Frontend TypeScript and production build passed; 20 routes generated. `npm audit --audit-level=low` reported zero vulnerabilities.
-- Frontend lint failed with 34 existing findings. No lint rules or application code were changed to hide them.
-- `docker compose config --quiet` passed. Docker health and migration checks were unavailable because Docker Desktop/the Docker engine was not running and the standard installation executable path was absent.
-- CLI tests were unavailable on this branch: `origin/main` contains no CLI source/package/tests; test discovery found zero tests. The 12 passing CLI tests belong to the separate completion branch.
-- No Playwright rerun was performed because this branch changes documentation and one test fixture only; application runtime behavior was not changed.
+## Remaining verification
 
-## Verified limitations and follow-up
-
-- [ ] Reconnect Flagsmith and repeat live discovery/synchronization only with fresh QA credentials. The latest run had no connected instance; earlier isolated Staging sync and signed webhook evidence is historical.
-- [ ] Run a live CLI environment comparison with authorized non-production environments. Existing CLI comparison tests use mocked provider responses.
-- [ ] Verify FlagForge's own Cleanup-to-GitHub-PR workflow against an authorized test repository. Existing workflow evidence is mocked; repository publication is a separate integration.
+- [ ] Connect a dedicated QA Flagsmith instance using freshly rotated, non-production credentials; verify project/environment discovery, synchronization, a controlled test flag change, and webhook delivery. No live provider connection was available in the latest run.
+- [ ] Run a live CLI environment comparison with authorized non-production environments. Existing tests use mocked provider responses.
+- [ ] Verify FlagForge's Cleanup-to-GitHub-PR workflow against an authorized test repository. Existing workflow evidence is mocked; repository publication is a separate integration.
 - [ ] Keep provider rollback disabled (HTTP 501) until safe concurrency and read-after-write guarantees are established.
-- [ ] Verify provider webhook retry/outage behavior, TLS/public ingress, production recovery, HA/load and independent security review before any production exposure.
+- [ ] Verify TLS/public ingress, production recovery, high availability, load capacity, and independent security review before any production exposure.
 - [ ] Keep public hosting local-only unless a separately approved deployment is implemented; no public URL is claimed.
 
-## Data classification
+## Data and safety boundaries
 
-- Chaos Lab scenarios and seeded records are synthetic and do not mutate provider flags or generate load.
-- Demo-app telemetry is synthetic demo traffic. The latest Monitor had zero telemetry windows; absence is not evidence of health.
-- The database restore drill used temporary isolated tmpfs databases; the project database volumes were not mounted or changed.
+- Chaos Lab scenarios and seeded records are synthetic Staging data; no provider flag was changed and no production simulation ran.
+- Demo-app telemetry is synthetic test traffic. It does not represent users or production. A blank Monitor view is not proof of healthy telemetry.
+- Test-only organization/project records remain in the local database. Existing Docker volumes were preserved.
+- Live Flagsmith connectivity, live webhook delivery, and public hosting remain unverified.
