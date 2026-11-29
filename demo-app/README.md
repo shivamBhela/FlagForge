@@ -1,45 +1,34 @@
-# FlagForge Demo Application
+# FlagForge demo application
 
-The Demo Application is a containerized microservice that simulates real-world feature flag evaluation traffic, OpenTelemetry metric generation, and synthetic dependency topologies.
+The demo app is a small local HTTP service for producing repeatable example request and telemetry data. It helps demonstrate how request-level observations can flow through the OpenTelemetry Collector into FlagForge.
 
----
+## What it demonstrates
 
-## Purpose
+- GET /checkout returns a stable response shape with a hash-based canary assignment for a supplied user ID.
+- GET /checkout?fail=true returns a controlled 500 response for QA.
+- Non-health requests emit an OTLP/HTTP request-duration histogram with route, response code, organization, project, environment and example flag-key attributes when organization and project IDs are configured.
+- The Collector can forward authenticated telemetry to the FlagForge ingestion endpoint.
 
-When evaluating or demonstrating FlagForge locally without an active production microservice fleet:
-1. It exercises the FlagForge feature-flag evaluation workflow.
-2. It generates trace and metric data (latency, error rates, invocation counts) instrumented with the OpenTelemetry SDK.
-3. It exports OTLP telemetry via gRPC / HTTP to the local OpenTelemetry Collector, which forwards tenant-attributed metrics to the FlagForge Backend.
+The example currently does not call Flagsmith to evaluate a real flag. The response labels the illustrative flag name but uses a deterministic hash to divide users between response variants. It generates synthetic demonstration traffic, not customer traffic.
 
----
+## Run with the local Compose stack
 
-## Architecture & Instrumentation
+Start the Full profile from the repository root:
 
-- **Language:** Python 3.11+
-- **Telemetry:** `opentelemetry-api`, `opentelemetry-sdk`, `opentelemetry-exporter-otlp`
-- **Simulation Loop:** A continuous, configurable worker that periodically evaluates seeded feature flags (`payment_v2`, `dark_mode`, `ai_recommendations`, `new_checkout_flow`).
-- **Failure Injection:** Simulates transient error spikes and latency regressions based on simulated flag rollout percentages.
+    .\setup.ps1 -Profile Full
 
----
+The service is available at http://localhost:8080. Check health and request a normal or controlled-error example:
 
-## Running the Demo App
+    curl http://localhost:8080/healthz
+    curl "http://localhost:8080/checkout?user_id=qa-user"
+    curl "http://localhost:8080/checkout?user_id=qa-user&fail=true"
 
-### In Docker Compose (Recommended)
-The demo app runs automatically as part of the `observability` and `full` profiles in Docker Compose:
-```bash
-docker compose --profile full up -d demo-app
-```
+Telemetry export is skipped unless FLAGFORGE_TELEMETRY_ORGANIZATION_ID and FLAGFORGE_TELEMETRY_PROJECT_ID are configured in ignored .env. The Collector must be running and OTEL_INGEST_TOKEN must match the FlagForge API configuration.
 
-### Standalone Local Execution
-```bash
-cd demo-app
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt  # If requirements file exists, or install opentelemetry packages
-python main.py
-```
+## Launch by itself
 
-### Environment Variables
-- `OTEL_EXPORTER_OTLP_ENDPOINT`: URL of the OpenTelemetry Collector (default: `http://localhost:4318/v1/metrics`).
-- `SERVICE_NAME`: Service identity reported in telemetry (default: `flagforge-demo-app`).
-- `ORGANIZATION_ID`: Tenant ID to attribute telemetry data to in multi-tenant environments.
+    cd demo-app
+    python -m pip install -r requirements.txt
+    uvicorn main:app --host 127.0.0.1 --port 8080
+
+For standalone use, set OTEL_EXPORTER_OTLP_ENDPOINT only if a compatible Collector is reachable. Without tenant IDs the app serves HTTP requests but emits no FlagForge-attributed metric.

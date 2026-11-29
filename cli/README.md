@@ -1,44 +1,69 @@
-# FlagForge CLI (companion)
+# FlagForge CLI
 
-FlagForge uses the official [Flagsmith CLI](https://github.com/Flagsmith/flagsmith-cli) as its provider command layer. The upstream CLI is a standalone Go program with its own supported commands and API client; it does not document a plugin or Python library extension point. FlagForge therefore does **not** claim to be an upstream plugin or fork. It delegates provider operations (initialization, flag list/get, authentication status) to the official CLI and adds read-only code intelligence around its output.
+The companion CLI gives developers a terminal workflow for source inspection and read-only release checks. For provider commands it delegates to the [official Flagsmith CLI](https://github.com/Flagsmith/flagsmith-cli); FlagForge is not an upstream plugin or fork.
 
-The upstream CLI is MIT-licensed. Install it using the official instructions, then install this companion package:
+## Install
 
-```powershell
-python -m pip install -e .\cli
-flagforge --help
-```
+Install the official Flagsmith CLI separately for provider commands, then install FlagForge from the repository root:
 
-The package has no runtime dependencies beyond Python 3.11+. Use the official CLI's documented secure login or environment-based credentials; do not put credentials in source files. `flagforge init` stores the Flagsmith CLI config under `.flagforge/` and adds that directory to `.gitignore`.
+    python -m pip install -e ./cli
+    flagforge --help
+
+The CLI package requires Python 3.11+. It does not install the official provider CLI or configure your credentials automatically.
 
 ## Commands
 
-```text
-flagforge init [--api-url URL]
-flagforge doctor
-flagforge flags list
-flagforge flags inspect NAME
-flagforge flags audit
-flagforge scan [PATH]
-flagforge scan-repo https://github.com/OWNER/REPOSITORY
-flagforge dependencies
-flagforge diff SOURCE TARGET [--no-input]
-flagforge sync --dry-run
-flagforge risk assess --flag KEY [--environment NAME]
-flagforge cleanup preview
-flagforge monitor
-flagforge report [--path PATH] [--format json|markdown]
-flagforge github pr
-```
+    flagforge init [--api-url URL]
+    flagforge doctor
+    flagforge flags list
+    flagforge flags inspect NAME
+    flagforge flags audit
+    flagforge scan [PATH]
+    flagforge scan-repo https://github.com/OWNER/REPOSITORY [--ref BRANCH_TAG_OR_SHA]
+    flagforge dependencies
+    flagforge diff SOURCE TARGET [--no-input]
+    flagforge sync --dry-run
+    flagforge risk assess --flag KEY [--environment NAME]
+    flagforge cleanup preview
+    flagforge monitor
+    flagforge report [--path PATH] [--format json|markdown]
+    flagforge github pr
 
-`flags list`, `flags inspect`, environment comparison, and provider reads are delegated to the official CLI. `diff SOURCE TARGET` compares enabled/value state read from each Flagsmith environment; if `FLAGSMITH_SOURCE_ENVIRONMENT_KEY` and `FLAGSMITH_TARGET_ENVIRONMENT_KEY` are absent, the CLI prompts for each key with input hidden. Add `--no-input` for automation to fail cleanly instead of prompting. Keys are passed to the official CLI through its documented `FLAGSMITH_ENVIRONMENT` variable and are not written to config or output. The comparison is read-only and reports source-only, target-only, and changed flags; it does not synchronize or mutate provider state. `scan` uses Python AST call patterns and comment-stripped, line-based JavaScript/TypeScript patterns; JS/TS literal matches are medium confidence, and dynamic references are surfaced without a guessed key. The scanner excludes common generated/dependency directories, symlinks, `.env` files and large files. GitHub archive scanning accepts only `github.com` URLs, downloads a size-limited ZIP archive to memory, extracts regular files into a temporary directory with path traversal checks, and never executes repository code. An optional `GITHUB_TOKEN` is consumed only from the process environment for private repository access.
+### Source scanning
 
-Commands whose safe full behavior needs additional provider or authenticated application context are explicit about their limits: `sync` is dry-run only; `risk` needs `FLAGFORGE_ACCESS_TOKEN` and `FLAGFORGE_ORGANIZATION_ID`; `cleanup preview` reports no candidates unless provider comparison proves them; and `github pr` does not create a branch or PR. These operations remain available in the dashboard where implemented and tested. No flag mutation or PR is performed by the CLI.
+Scan local code and a public GitHub repository without running its contents:
+
+    flagforge scan ./src
+    flagforge scan-repo https://github.com/Flagsmith/flagsmith-js-client
+    flagforge scan-repo https://github.com/Flagsmith/flagsmith-js-client --ref 0123456789abcdef0123456789abcdef01234567
+    flagforge report --path ./src --format markdown
+
+The scanner supports Python AST and JavaScript/TypeScript patterns for the Flagsmith client APIs covered by tests. Literal references include path and line; dynamic calls are labeled unresolved instead of assigning a guessed key. Generated/dependency directories, environment files, large files and unsafe archive paths are excluded.
+
+GitHub archive scanning uses HTTPS GitHub zipballs and bounded downloads. Public repositories do not require credentials when GITHUB_TOKEN is unset. Use --ref with a branch, tag or commit to pin a scan; a full commit SHA makes the input reproducible. Private repository access has not been independently verified; never place a token in a repository URL or commit. The optional GITHUB_TOKEN environment variable must be narrowly scoped and is never printed by FlagForge.
+
+### Flagsmith provider workflows
+
+Flagsmith reads and environment comparisons use the official CLI's supported commands and local authentication. The diff command compares source and target enabled/value state without changing either environment. If keys are not set through the expected environment variables, an interactive prompt hides them; automation can use --no-input to fail without prompting.
+
+    flagforge flags list
+    flagforge flags inspect checkout_v2_redesign
+    flagforge diff Development Staging --no-input
+    flagforge sync --dry-run
+
+The CLI does not mutate feature flags. Sync is dry-run only. The repository's actual Flagsmith authentication and synchronization state is documented in the dated verification report.
+
+### Other commands
+
+- dependencies builds file edges only from found literal references.
+- cleanup preview is informational and does not edit source files.
+- risk assess and monitor need FlagForge API context through environment configuration.
+- github pr explains the reviewed workflow; it does not create a PR.
 
 ## Tests
 
-```powershell
-python -m unittest discover -s cli/tests -v
-```
+From the repository root:
 
-The CLI tests cover Python and JS/TS references, dynamic-reference labeling, comment exclusion, ignored files, archive traversal safety, the GitHub ZIP endpoint and host validation, and environment-diff classification/key redaction. A public GitHub archive scan was verified separately; private-repository authorization and live Flagsmith management reads remain unverified in this pass.
+    python -m unittest discover -s cli/tests -v
+
+Tests cover command parsing, source patterns, dynamic references, comments, generated/secrets exclusions, archive traversal and URL validation, mocked provider environment comparison, and credential redaction. They do not prove live provider or private repository connectivity.

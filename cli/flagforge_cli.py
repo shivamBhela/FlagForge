@@ -338,7 +338,7 @@ def scan_tree(root: Path) -> dict[str, Any]:
                          "dynamic_references": "reported without a guessed key", "other_languages": "not scanned"}}
 
 
-def fetch_public_github_zip(repository_url: str) -> bytes:
+def fetch_public_github_zip(repository_url: str, ref: str | None = None) -> bytes:
     parsed = urllib.parse.urlsplit(repository_url)
     if parsed.scheme != "https" or parsed.hostname != "github.com" or parsed.username or parsed.password:
         raise CliError("Repository URL must be an https://github.com/OWNER/REPOSITORY URL.")
@@ -348,9 +348,15 @@ def fetch_public_github_zip(repository_url: str) -> bytes:
     owner, repo = parts[0], parts[1].removesuffix(".git")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
         raise CliError("Repository URL contains an invalid owner or repository name.")
+    if ref is not None and (not ref.strip() or len(ref) > 255 or ref.startswith("-") or ".." in ref):
+        raise CliError("GitHub ref must be a valid branch, tag, or commit reference.")
     # The scanner validates and safely extracts ZIP files. GitHub's tarball
     # endpoint returns gzip-compressed TAR data, so request the matching zipball.
+    # A pinned ref makes public scans reproducible; without one GitHub uses the
+    # repository's current default branch.
     url = f"https://api.github.com/repos/{owner}/{repo}/zipball"
+    if ref is not None:
+        url += "/" + urllib.parse.quote(ref, safe="/")
     headers = {"Accept": "application/vnd.github+json", "User-Agent": f"FlagForge/{VERSION}"}
     token = os.environ.get("GITHUB_TOKEN")
     if token:
@@ -439,6 +445,7 @@ def parser() -> argparse.ArgumentParser:
     scan.add_argument("--markdown", action="store_true")
     repo = commands.add_parser("scan-repo", help="Read-only scan of a public GitHub source archive")
     repo.add_argument("repository_url")
+    repo.add_argument("--ref", help="Optional branch, tag, or commit; use a full commit SHA for reproducibility")
     commands.add_parser("dependencies", help="Build an evidence-only graph from local source references")
     diff = commands.add_parser("diff", help="Compare Flagsmith environments")
     diff.add_argument("source")
@@ -548,7 +555,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "scan-repo":
-            result = scan_archive(fetch_public_github_zip(args.repository_url))
+            result = scan_archive(fetch_public_github_zip(args.repository_url, args.ref))
+            result["repository_url"] = args.repository_url.removesuffix(".git").rstrip("/")
+            result["requested_ref"] = args.ref or "default branch (not pinned)"
             emit(result, json_output=args.json)
             return 0
 

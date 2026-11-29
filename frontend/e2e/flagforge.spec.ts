@@ -5,6 +5,21 @@ const routePaths = [
   '/chaos', '/monitor', '/guardian', '/incidents', '/cleanup', '/integrations',
   '/policies', '/settings', '/organizations/new', '/login', '/register',
 ];
+const sidebarRoutes: Record<string, string> = {
+  '/': 'Overview',
+  '/projects': 'Projects',
+  '/flags': 'Feature Flags',
+  '/scanner': 'Code Scanner',
+  '/dependencies': 'Dependency Map',
+  '/chaos': 'Chaos Lab',
+  '/monitor': 'Live Monitor',
+  '/guardian': 'Release Guardian',
+  '/incidents': 'Incidents',
+  '/cleanup': 'Cleanup Studio',
+  '/integrations': 'Integrations',
+  '/policies': 'Policies',
+  '/settings': 'Settings',
+};
 
 test('registers, persists, navigates, validates integrations, and runs synthetic Staging workflow', async ({ page }) => {
   test.setTimeout(90000);
@@ -71,7 +86,13 @@ test('registers, persists, navigates, validates integrations, and runs synthetic
   await expect(page.getByText(/Synthetic demo fixtures seeded locally/i)).toBeVisible();
 
   for (const route of routePaths) {
-    await page.goto(route);
+    const sidebarLabel = sidebarRoutes[route];
+    if (sidebarLabel) {
+      await page.getByRole('link', { name: sidebarLabel, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(route + '$'));
+    } else {
+      await page.goto(route);
+    }
     await expect(page.locator('main')).toBeVisible();
     if (route !== '/login' && route !== '/register') {
       await expect(page.getByRole('button', { name: /sign out/i }), `session should persist while visiting ${route}`)

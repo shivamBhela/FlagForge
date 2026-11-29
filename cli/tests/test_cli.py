@@ -89,6 +89,33 @@ const enabled = flagsmith.hasFeature("real_flag");
         result = cli.scan_archive(payload)
         self.assertEqual([ref["flag_key"] for ref in result["references"]], ["checkout"])
 
+    def test_github_archive_fetch_can_pin_a_commit(self):
+        payload = b"zip-placeholder"
+
+        class FakeResponse(io.BytesIO):
+            headers = {"Content-Length": str(len(payload))}
+
+            def geturl(self):
+                return "https://codeload.github.com/owner/repo/legacy.zip/refs/heads/main"
+
+        commit = "0123456789abcdef0123456789abcdef01234567"
+        with patch.object(cli.urllib.request, "urlopen", return_value=FakeResponse(payload)) as open_url:
+            self.assertEqual(cli.fetch_public_github_zip("https://github.com/owner/repo", commit), payload)
+
+        request = open_url.call_args.args[0]
+        self.assertEqual(request.full_url, f"https://api.github.com/repos/owner/repo/zipball/{commit}")
+
+    def test_github_archive_ref_rejects_invalid_values(self):
+        for ref in ("", "../main", "-main"):
+            with self.subTest(ref=ref), self.assertRaises(cli.CliError):
+                cli.fetch_public_github_zip("https://github.com/owner/repo", ref)
+
+    def test_scan_repo_accepts_pinned_ref(self):
+        args = cli.parser().parse_args([
+            "scan-repo", "https://github.com/owner/repo", "--ref", "0123456789abcdef0123456789abcdef01234567"
+        ])
+        self.assertEqual(args.ref, "0123456789abcdef0123456789abcdef01234567")
+
     def test_environment_diff_reports_only_read_only_state_changes_without_exposing_keys(self):
         source_key = "source-sdk-key-do-not-print"
         target_key = "target-sdk-key-do-not-print"

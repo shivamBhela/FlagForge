@@ -29,8 +29,8 @@ try {
     } $headers
     $repository = Invoke-FlagForgePost "$baseUrl/organizations/$($organization.id)/repositories" @{
         name = "worker-recovery-qa"
-        repo_url = "https://example.invalid/worker-recovery-qa"
-        language = "typescript"
+        repo_url = "https://github.com/Flagsmith/flagsmith-python-client"
+        language = "python"
     } $headers
 
     docker compose stop worker | Out-Null
@@ -39,7 +39,6 @@ try {
 
     $job = Invoke-FlagForgePost "$baseUrl/organizations/$($organization.id)/jobs/repository-scan" @{
         repository_id = $repository.id
-        custom_files = @{ "src/flag.ts" = 'if (flagsmith.hasFeature("qa_flag")) { return true; }' }
     } $headers
     if ($job.status -ne "PENDING") { throw "Job was not durably queued while the worker was stopped." }
 

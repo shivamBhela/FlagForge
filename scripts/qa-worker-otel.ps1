@@ -2,6 +2,12 @@ $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
 $base = "http://localhost:8000/api/v1"
 $workerStopped = $false
+$demoAppRecreatedForQa = $false
+$originalTelemetryEnvironment = @{
+    OrganizationId = [Environment]::GetEnvironmentVariable("FLAGFORGE_TELEMETRY_ORGANIZATION_ID", "Process")
+    ProjectId = [Environment]::GetEnvironmentVariable("FLAGFORGE_TELEMETRY_PROJECT_ID", "Process")
+    EnvironmentName = [Environment]::GetEnvironmentVariable("FLAGFORGE_TELEMETRY_ENVIRONMENT", "Process")
+}
 
 try {
     docker compose stop worker | Out-Null
@@ -25,12 +31,12 @@ try {
         name = "Staging Telemetry QA"; slug = "staging-qa"; description = "Isolated local acceptance test"; create_default_environments = $true
     } | ConvertTo-Json)
     $repository = Invoke-RestMethod -Method Post -Uri "$base/organizations/$($org.id)/repositories" -ContentType "application/json" -Headers $headers -Body (@{
-        name = "restart-recovery"; repo_url = "https://example.invalid/restart-recovery"; language = "typescript"
+        name = "restart-recovery"; repo_url = "https://github.com/Flagsmith/flagsmith-python-client"; language = "python"
     } | ConvertTo-Json)
 
     $job = Invoke-RestMethod -Method Post -Uri "$base/organizations/$($org.id)/jobs/repository-scan" -ContentType "application/json" -Headers $headers -Body (@{
-        repository_id = $repository.id; custom_files = @{ "src/qa.ts" = "flagsmith.hasFeature('restart_recovery_flag')" }
-    } | ConvertTo-Json -Depth 6)
+        repository_id = $repository.id
+    } | ConvertTo-Json)
     $pending = Invoke-RestMethod -Uri "$base/organizations/$($org.id)/jobs/$($job.id)" -Headers $headers
     if ($pending.status -ne "PENDING") { throw "Expected job to remain pending while worker is stopped." }
 
@@ -44,22 +50,10 @@ try {
     } while (($state.status -in @("PENDING", "RUNNING")) -and (Get-Date) -lt $deadline)
     if ($state.status -ne "COMPLETED") { throw "Restart recovery did not complete (status $($state.status))." }
 
-    $envPath = Join-Path (Get-Location) ".env"
-    $envLines = [System.Collections.Generic.List[string]]::new()
-    $envLines.AddRange([string[]](Get-Content -LiteralPath $envPath))
-    foreach ($pair in @(
-        @{ Key = "FLAGFORGE_TELEMETRY_ORGANIZATION_ID"; Value = $org.id },
-        @{ Key = "FLAGFORGE_TELEMETRY_PROJECT_ID"; Value = $project.id },
-        @{ Key = "FLAGFORGE_TELEMETRY_ENVIRONMENT"; Value = "staging" }
-    )) {
-        $found = $false
-        for ($i = 0; $i -lt $envLines.Count; $i++) {
-            if ($envLines[$i] -match "^$($pair.Key)=") { $envLines[$i] = "$($pair.Key)=$($pair.Value)"; $found = $true; break }
-        }
-        if (-not $found) { $envLines.Add("$($pair.Key)=$($pair.Value)") }
-    }
-    [IO.File]::WriteAllLines($envPath, $envLines, [Text.UTF8Encoding]::new($false))
-
+    $env:FLAGFORGE_TELEMETRY_ORGANIZATION_ID = $org.id
+    $env:FLAGFORGE_TELEMETRY_PROJECT_ID = $project.id
+    $env:FLAGFORGE_TELEMETRY_ENVIRONMENT = "staging"
+    $demoAppRecreatedForQa = $true
     docker compose up -d --no-deps --force-recreate demo-app | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Could not configure the demo app for the isolated QA project." }
     Start-Sleep -Seconds 4
@@ -73,10 +67,15 @@ try {
         $null = Invoke-WebRequest -Uri "http://localhost:8080/checkout?user_id=qa-$i" -SkipHttpErrorCheck -TimeoutSec 5
     }
 
-    Start-Sleep -Seconds 3
-    $metrics = Invoke-RestMethod -Uri "$base/organizations/$($org.id)/telemetry/metrics?flag_key=checkout_v2_redesign&environment_name=staging" -Headers $headers
+    $metricsUri = "$base/organizations/$($org.id)/telemetry/metrics?flag_key=checkout_v2_redesign&environment_name=staging"
+    $metricsDeadline = (Get-Date).AddSeconds(30)
+    do {
+        $metrics = Invoke-RestMethod -Uri $metricsUri -Headers $headers
+        if ($metrics.total_requests -ge 50 -and $metrics.error_count -ge 1 -and $metrics.has_latency_histogram) { break }
+        Start-Sleep -Seconds 1
+    } while ((Get-Date) -lt $metricsDeadline)
     if ($metrics.total_requests -lt 50 -or $metrics.error_count -lt 1 -or -not $metrics.has_latency_histogram) {
-        throw "OTLP data was not fully persisted. Requests=$($metrics.total_requests), errors=$($metrics.error_count)."
+        throw "OTLP data was not fully persisted for the isolated staging project. Requests=$($metrics.total_requests), errors=$($metrics.error_count), histogram=$($metrics.has_latency_histogram)."
     }
     $risk = Invoke-RestMethod -Method Post -Uri "$base/organizations/$($org.id)/guardian/evaluate?flag_key=checkout_v2_redesign&environment_name=staging" -Headers $headers
     if ($risk.factors.telemetry_confidence -ne "SUFFICIENT") { throw "Risk Engine did not consume sufficient real QA telemetry." }
@@ -86,5 +85,32 @@ try {
     Write-Output "QA_SCOPE=Isolated organization/project; Staging telemetry only; no Flagsmith flag mutation."
 }
 finally {
-    if ($workerStopped) { docker compose up -d --no-deps worker | Out-Null }
+    $restoreFailed = $false
+    foreach ($name in @("FLAGFORGE_TELEMETRY_ORGANIZATION_ID", "FLAGFORGE_TELEMETRY_PROJECT_ID", "FLAGFORGE_TELEMETRY_ENVIRONMENT")) {
+        $savedValue = switch ($name) {
+            "FLAGFORGE_TELEMETRY_ORGANIZATION_ID" { $originalTelemetryEnvironment.OrganizationId }
+            "FLAGFORGE_TELEMETRY_PROJECT_ID" { $originalTelemetryEnvironment.ProjectId }
+            "FLAGFORGE_TELEMETRY_ENVIRONMENT" { $originalTelemetryEnvironment.EnvironmentName }
+        }
+        if ($null -eq $savedValue) {
+            Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            Set-Item "Env:$name" $savedValue
+        }
+    }
+    if ($demoAppRecreatedForQa) {
+        docker compose up -d --no-deps --force-recreate demo-app | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not restore the demo app to the existing local environment configuration."
+            $restoreFailed = $true
+        }
+    }
+    if ($workerStopped) {
+        docker compose up -d --no-deps worker | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not restore the worker after the isolated QA run."
+            $restoreFailed = $true
+        }
+    }
+    if ($restoreFailed) { throw "Local services could not be fully restored after QA." }
 }

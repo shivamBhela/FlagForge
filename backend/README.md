@@ -1,105 +1,39 @@
-# FlagForge Backend Service
+# FlagForge backend
 
-The FlagForge Backend is an asynchronous FastAPI service providing tenant-isolated feature flag release intelligence, static code scanning, blast-radius dependency graph analysis, real-time risk assessment, OpenTelemetry ingestion, and Flagsmith synchronization.
+The backend is the service boundary for FlagForge organizations, provider integrations, source analysis, release-risk evidence and telemetry. It is built with FastAPI and asynchronous SQLAlchemy and runs locally with PostgreSQL and Redis through Docker Compose.
 
----
+## Service responsibilities
 
-## Architecture Overview
+- **API and identity:** JWT-based authentication, organization membership and role-checked routes for projects, environments, repositories, flags and release workflows.
+- **Tenant isolation:** organization ownership is checked in API dependencies and database queries. Repository credentials resolve only from the requesting organization's connection for the exact selected repository.
+- **Flagsmith:** the API calls the Management API for connection checks, discovery and synchronization. Provider keys are encrypted server-side. Webhook requests validate signatures and replay identifiers before reconciliation.
+- **Source scanning:** Python AST and token-aware JavaScript/TypeScript analysis produce file, line, literal-key and dynamic-reference evidence. Public repository archives are size-limited and validated before extraction. Private scans need the selected organization's GitHub connection.
+- **Release intelligence:** dependency analysis and the deterministic risk engine produce policy-oriented recommendations from available evidence. Guardian is advisory; rollback returns HTTP 501 without changing a provider.
+- **Telemetry:** the authenticated ingestion path validates tenant attribution and persists supported OTLP histogram observations delivered by the Collector.
+- **Background jobs:** Redis Streams carry supported repository-scan and Flagsmith-sync jobs with persisted status, retry handling and worker recovery.
 
-- **Framework:** FastAPI (Python 3.11+) with async/await native endpoints.
-- **ORM & Database:** SQLAlchemy 2.0 (asyncio engine) backed by PostgreSQL 16 (with connection pooling and strict tenant schemas).
-- **Migrations:** Alembic versioned schema migrations (`001_initial_schema` through `010_nullable_rollout_velocity`).
-- **Authentication & RBAC:** Argon2id password hashing, PyJWT-based bearer tokens, and role-based access control (`OWNER`, `ADMIN`, `DEVELOPER`, `VIEWER`).
-- **Background Processing:** Redis-backed worker queues for asynchronous repository scanning and webhook reconciliation.
-- **Telemetry Ingestion:** Authenticated OTLP (OpenTelemetry Protocol) metrics endpoints for real-time latency and error tracking.
+## Persistence and migrations
 
----
+FlagForge stores application records in its PostgreSQL database and evolves the schema through Alembic migrations under alembic/versions. The official Flagsmith stack has a separate PostgreSQL database and separate named volume. Do not point one service at the other database.
 
-## Directory Structure
+The API uses organization identifiers and authorization checks for tenant boundaries; it does not create one PostgreSQL schema per customer. See docs/ARCHITECTURE.md and docs/SECURITY.md for the data and threat models.
 
-```
-backend/
-├── alembic/              # Database migration environments and version scripts
-│   ├── versions/         # Incremental Alembic migration scripts
-│   └── env.py            # Async migration runner configuration
-├── app/
-│   ├── api/              # Route controllers (auth, flags, scanner, guardian, chaos, etc.)
-│   ├── core/             # Security, configuration, database session, SSRF protections
-│   ├── models/           # SQLAlchemy ORM database models
-│   ├── schemas/          # Pydantic request/response validation schemas
-│   ├── services/         # Business logic (code scanner, AST parser, risk engine, sync)
-│   └── main.py           # Application factory, middleware, and CORS configuration
-├── tests/                # Comprehensive pytest suite (unit, integration, security, AST)
-├── Dockerfile            # Container definition for API and Worker services
-└── requirements.txt      # Pinned Python package dependencies
-```
+## Run locally
 
----
+The supported integrated setup is the repository's Compose Full profile. For backend-only development, provide PostgreSQL, Redis and the variables from the root .env.example:
 
-## Key Capabilities
+    cd backend
+    python -m venv .venv
+    python -m pip install -r requirements.txt
+    alembic upgrade head
+    uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
-1. **Multi-Tenant Isolation:**
-   All workspace, project, flag, scan, and telemetry queries are strictly filtered by the authenticated user's active Organization ID. Cross-tenant access is tested and prevented at the database query level.
+The API health endpoint is /api/v1/healthz and the OpenAPI UI is /api/v1/docs.
 
-2. **Real Source Code Scanner:**
-   - Scans local directories or remote GitHub repositories.
-   - AST-based parsing for Python (`ast`) and JavaScript/TypeScript regex extractors for feature flag usage patterns (e.g., `has_feature`, `is_feature_enabled`).
-   - Resolves literal references, default fallbacks, and detects dynamic/unresolved flag invocations.
+## Test
 
-3. **Dependency Mapping & Risk Assessment:**
-   - Evaluates blast radius by tracing flag evaluations across files, components, and environments.
-   - Calculates a deterministic Release Risk Score (0–100) and assigns an actionable risk band (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`) based on rollout velocity, telemetry anomalies, and dependency density.
+Run from the repository root after installing backend/requirements.txt:
 
-4. **Flagsmith Integration & Synchronization:**
-   - Supports connecting Flagsmith Cloud or self-hosted instances via encrypted API credentials.
-   - Ingests projects, environments, and feature flag states.
-   - Webhook endpoint with HMAC signature validation and replay deduplication.
+    python -m pytest -q backend/tests
 
----
-
-## Local Development & Setup
-
-### Prerequisites
-- Python 3.11+
-- PostgreSQL 16+
-- Redis 7+
-
-### Environment Configuration
-Copy `.env.example` from the repository root or set:
-```bash
-DATABASE_URL=postgresql+asyncpg://flagforge:flagforge@localhost:5432/flagforge
-REDIS_URL=redis://localhost:6379/0
-SECRET_KEY=your-secure-secret-key-at-least-32-chars
-FLAGFORGE_ENCRYPTION_KEY=your-32-byte-base64-encryption-key
-```
-
-### Running Locally
-```bash
-# Navigate to backend
-cd backend
-
-# Create virtual environment
-python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\Activate.ps1
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run database migrations
-alembic upgrade head
-
-# Start development server
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
----
-
-## Running Backend Tests
-
-The test suite covers database schemas, authentication, tenant isolation, crypto/SSRF safety, background workers, and AST parsing:
-
-```bash
-# From backend directory
-python -m pytest tests/ -v
-```
-All 67 tests run deterministically against in-memory SQLite (`aiosqlite`) fixtures with no external service dependencies required.
+The tests cover authentication, organization membership, RBAC, tenant boundaries, persistence fixtures, scanner parsing and archive security, provider clients and webhooks, risk boundaries, telemetry validation, worker behavior and endpoint contracts. Live Flagsmith, private GitHub access and provider mutation require separate credentials and are not implied by mocked client tests.

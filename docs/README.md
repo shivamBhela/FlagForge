@@ -1,37 +1,32 @@
-# FlagForge Documentation Index
+# Documentation index
 
-Welcome to the FlagForge technical and operational documentation. This index organizes all architectural specifications, security models, setup guides, and verification reports.
+This index points to current FlagForge architecture, setup, integration, security and verification guidance. The exact test outcomes and source revision are maintained in one authoritative dated report.
 
----
+## Understand the system
 
-## Architecture & System Design
+- [Architecture](ARCHITECTURE.md) — services, data flow, boundaries and storage.
+- [Security model](SECURITY.md) — authentication, tenant scoping and protected integrations.
+- [Known limitations](KNOWN_LIMITATIONS.md) — implementation boundaries and operational gaps.
 
-- **[System Architecture](ARCHITECTURE.md):** Detailed overview of backend services, data models, state machines, and release risk calculation pipelines.
-- **[Security Architecture & Review](SECURITY_REVIEW.md):** Threat model, tenant isolation guarantees, SSRF protections, credential encryption at rest, and secret redaction.
-- **[Integrations Guide](INTEGRATIONS.md):** Connecting Flagsmith (Cloud & Self-Hosted), GitHub repositories, and OpenTelemetry instrumentation.
+## Install and integrate
 
----
+- [Docker Compose setup](DOCKER_SETUP.md) — Core, Dashboard, Observability and Full profiles.
+- [Self-hosted quickstart](SELF_HOSTED_QUICKSTART.md) — local installation and first run.
+- [Flagsmith setup](FLAGSMITH_SETUP.md) — Management API, environments and webhooks.
+- [Integration guide](INTEGRATIONS.md) — provider, GitHub and OpenTelemetry behavior.
 
-## Setup, Installation & Deployment
+## Verification
 
-- **[Docker Setup & Compose Profiles](DOCKER_SETUP.md):** Guide to multi-service orchestration across `core`, `dashboard`, `observability`, and `full` profiles.
-- **[Self-Hosted Quickstart](SELF_HOSTED_QUICKSTART.md):** Step-by-step local workstation installation and rapid testing.
-- **[Flagsmith Configuration Guide](FLAGSMITH_SETUP.md):** Provisioning API tokens, webhook subscriptions, and synchronization keys.
+- [Verification report](VERIFICATION_REPORT.md) — exact source SHA, test results, skips, failures and environment.
+- [Multi-repository scanner report](MULTI_REPO_SCANNING_REPORT.md) — pinned public scan runs, per-repo results and ground-truth notes.
 
----
+## Developer guides
 
-## Verification & QA Reports
+- [Backend](../backend/README.md)
+- [Frontend](../frontend/README.md)
+- [Companion CLI](../cli/README.md)
+- [Demo application](../demo-app/README.md)
+- [Test suites](../tests/README.md)
+- [Scanner example](../examples/flagforge-feature-flag-sample/README.md)
 
-- **[Master Verification Report](VERIFICATION_REPORT.md):** Comprehensive compilation of test outcomes, test suite metrics, environment details, and execution logs.
-- **[Multi-Repository Scanning Report](MULTI_REPO_SCANNING_REPORT.md):** Empirical evaluation of FlagForge AST scanning against multiple external and public repositories.
-- **[End-to-End Test Report](END_TO_END_TEST_REPORT.md):** Browser testing records, route inspection logs, and Playwright workflow outputs.
-- **[Competition Readiness Report](FINAL_COMPETITION_READINESS_REPORT.md):** Formal audit of competition criteria, implemented capabilities, and operational evidence.
-- **[Known Limitations](KNOWN_LIMITATIONS.md):** Complete technical honesty regarding boundary conditions, synthetic modules, and disabled operations (such as HTTP 501 rollback).
-
----
-
-## Additional References
-
-- **[CLI Reference Manual](../cli/README.md):** Command-line tool commands, usage flags, and local code inspection options.
-- **[Backend Architecture & API](../backend/README.md):** Database schemas, migrations, and FastAPI endpoint details.
-- **[Frontend Architecture](../frontend/README.md):** Next.js UI structure, state management, and component architecture.
+For operational details beyond this index, see [Docker Setup](DOCKER_SETUP.md) and [Security](SECURITY.md).

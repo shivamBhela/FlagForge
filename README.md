@@ -1,288 +1,130 @@
-<div align="center">
-
-# ⚒️ FlagForge
+# FlagForge
 
-### Intelligent Feature-Flag Release Intelligence & Safety Platform
+## Feature-flag intelligence for safer releases
 
-**Find where flags are used. Understand blast radius. Make defensible, data-backed release decisions.**
+FlagForge adds source, dependency, runtime and policy context around feature flags managed by [Flagsmith](https://github.com/Flagsmith/flagsmith). It helps engineers answer a practical question before rollout: **what code depends on this flag, what signals are available, and what review does the current evidence support?**
 
-[![Flagsmith](https://img.shields.io/badge/Built%20around-Flagsmith-16a34a?style=flat-square)](https://github.com/Flagsmith/flagsmith)
-![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
-![Next.js](https://img.shields.io/badge/Next.js-16-black?style=flat-square&logo=next.js)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=flat-square&logo=fastapi&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?style=flat-square&logo=postgresql&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
-
-[Architecture](docs/ARCHITECTURE.md) · [Docker Setup](docs/DOCKER_SETUP.md) · [Verification Report](docs/VERIFICATION_REPORT.md) · [Multi-Repo Benchmark](docs/MULTI_REPO_SCANNING_REPORT.md) · [Known Limitations](docs/KNOWN_LIMITATIONS.md)
-
-</div>
-
----
-
-## 1. What is FlagForge?
-
-Feature flags are essential for progressive delivery, trunk-based development, and canary deployments. However, as engineering teams scale, flags create invisible complexity:
-- **Where are flags actually evaluated in source code?**
-- **What downstream services, database queries, and UI components break if a flag is flipped?**
-- **Is a rollout degrading latency or triggering error spikes right now?**
-- **How do we identify dead, forgotten flags and clean them up safely?**
-
-**FlagForge is a dedicated release intelligence and safety layer built around [Flagsmith](https://github.com/Flagsmith/flagsmith).** It connects to Flagsmith instances, scans repositories for AST flag invocations, computes blast-radius dependency topologies, ingests real-time OpenTelemetry metrics, and calculates deterministic release-risk scores.
-
-> **Provider Separation:** Flagsmith remains the authoritative provider and source of truth for flag configuration and SDK evaluation. FlagForge never replaces Flagsmith; it provides intelligence, static analysis, and observability around it.
-
----
-
-## 2. Core Capabilities
-
-| Capability | What It Does | Why It Matters |
-|---|---|---|
-| 🔍 **AST Code Scanner** | Parses Python AST and TypeScript/JavaScript sources to extract exact file, line number, and call arguments. | Eliminates guesswork regarding where flags exist in production codebases. |
-| 🕸️ **Dependency Topology** | Constructs directed graphs linking flags to components, API services, and databases with blast-radius estimation. | Visualizes cascade risks before flipping a toggle in Production. |
-| 🛡️ **Release Guardian** | Deterministically scores release risk (0–100) and issues policy recommendations (`ALLOW`, `WARN`, `BLOCK`). | Prevents dangerous rollouts during telemetry regressions or high dependency risk. |
-| 📈 **Runtime Telemetry** | Ingests OTLP latency histograms and error distributions with tenant attribution. | Connects flag states directly to production health metrics. |
-| 🧪 **Chaos Lab** | Synthetic simulation sandbox modeling provider outages and fallback behaviors in Staging. | Allows operators to test resilience without impacting customer traffic. |
-| 🧹 **Cleanup Studio** | AST-based dead code analysis highlighting obsolete toggles and generating human-reviewable diffs. | Reduces technical debt and prevents flag accumulation. |
-| 💻 **Companion CLI** | Standalone command-line tool for local static analysis, archive scanning, and environment diffing. | Enables shift-left CI checks before pushing code. |
-
----
-
-## 3. Architecture Overview
-
-```mermaid
-flowchart TD
-    subgraph Clients["Developers & Clients"]
-        WebUI["Next.js 16 Web Dashboard<br/>(Tailwind, Canvas Graph)"]
-        CLI["FlagForge Companion CLI<br/>(Local & Archive Scanner)"]
-    end
-
-    subgraph FlagForge["FlagForge Core Platform"]
-        API["FastAPI Backend<br/>(Async, Multi-Tenant, RBAC)"]
-        Scanner["AST Scanner & Dependency Engine"]
-        Guardian["Release Guardian Risk Engine"]
-        Worker["Redis Task Worker<br/>(Async Scans & Webhooks)"]
-    end
-
-    subgraph Storage["Persistence & Caching"]
-        PG[(PostgreSQL 16<br/>Alembic Migrations)]
-        Redis[(Redis 7<br/>Queues & Rate Limiting)]
-    end
-
-    subgraph Telemetry["Observability"]
-        OTel["OpenTelemetry Collector"]
-        DemoApp["Instrumented Demo Service"]
-    end
-
-    subgraph Provider["Feature Flag Provider"]
-        Flagsmith["Flagsmith Management API<br/>(Cloud or Self-Hosted)"]
-    end
-
-    WebUI -->|REST / JWT| API
-    CLI -->|Local File Access| Scanner
-    API -->|Async SQLAlchemy| PG
-    API -->|Job Dispatch| Redis
-    Redis --> Worker
-    Worker --> Scanner
-    Worker --> Guardian
-    DemoApp -->|OTLP Metrics| OTel
-    OTel -->|Authenticated Push| API
-    Flagsmith -.->|Webhooks (HMAC-SHA256)| API
-    API -.->|Encrypted Management Read| Flagsmith
-```
-
----
-
-## 4. Technology Stack
-
-- **Backend:** FastAPI, Python 3.11+, SQLAlchemy 2.0 (asyncio), Pydantic v2, Alembic, Fernet cryptography.
-- **Frontend:** Next.js 16 (App Router), React 19, TypeScript 5, Tailwind CSS, Lucide React, Playwright.
-- **Data & Caching:** PostgreSQL 16, Redis 7 (persistent appendonly).
-- **Telemetry:** OpenTelemetry Collector, OTLP metric pipelines.
-- **Infrastructure:** Docker Compose v2 (Core, Dashboard, Observability, and Full profiles).
-
----
-
-## 5. Repository Structure
-
-```
-FlagForge/
-├── backend/                  # FastAPI async backend service
-│   ├── alembic/              # Database migration versions (001–010)
-│   ├── app/                  # Application core, models, schemas, and API routes
-│   └── tests/                # Comprehensive pytest suite (67 passed tests)
-├── frontend/                 # Next.js 16 App Router web application
-│   ├── src/                  # App routes, components, and contexts
-│   └── e2e/                  # Playwright browser end-to-end test suite
-├── cli/                      # Companion command-line tool
-│   ├── flagforge_cli.py      # Standalone CLI implementation
-│   └── tests/                # CLI unittest test suite (12 passed tests)
-├── demo-app/                 # OpenTelemetry instrumented demonstration microservice
-├── docs/                     # Architectural specs, QA reports, and setup guides
-│   ├── ARCHITECTURE.md       # Deep architectural specification
-│   ├── DOCKER_SETUP.md       # Container deployment and profile guide
-│   ├── VERIFICATION_REPORT.md # Master QA verification report (100% pass)
-│   ├── MULTI_REPO_SCANNING_REPORT.md # 6-repository benchmark evaluation
-│   ├── KNOWN_LIMITATIONS.md  # Explicit boundaries and limitations
-│   └── SECURITY_REVIEW.md    # Security, tenant isolation, and SSRF models
-├── examples/                 # Sample feature-flag projects for local testing
-├── scripts/                  # Health check, environment validation, and recovery scripts
-└── docker-compose.yml        # Multi-service production-ready orchestration
-```
-
----
-
-## 6. Getting Started (Local Quickstart)
-
-### Prerequisites
-- Docker Engine & Docker Compose v2, OR
-- Python 3.11+ and Node.js 20+
-
-### Option A: Running with Docker Compose (Recommended)
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/shivamBhela/FlagForge.git
-   cd FlagForge
-   ```
-
-2. **Initialize Environment Configuration:**
-   ```bash
-   # Automatically creates a secure .env with isolated encryption keys
-   python scripts/ensure_env.py
-   ```
-
-3. **Start the Core Stack:**
-   ```bash
-   docker compose --profile core up -d
-   ```
-   Or launch the full platform including OpenTelemetry and the demo microservice:
-   ```bash
-   docker compose --profile full up -d
-   ```
-
-4. **Verify Service Health:**
-   ```powershell
-   .\scripts\health-check.ps1
-   ```
-   - **Frontend Dashboard:** [http://localhost:3000](http://localhost:3000)
-   - **Backend API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-   - **Health Endpoint:** [http://localhost:8000/healthz](http://localhost:8000/healthz)
-
----
-
-### Option B: Local Native Setup (Without Docker)
-
-#### 1. Backend Setup
-```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-alembic upgrade head
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-#### 2. Frontend Setup
-```bash
-cd frontend
-npm install
-npm run dev
-# Accessible at http://localhost:3000
-```
-
-#### 3. CLI Installation
-```bash
-pip install -e ./cli
-flagforge --help
-```
-
----
-
-## 7. Using the Companion CLI
-
-The FlagForge CLI provides local developers with instant static analysis and repository inspection:
-
-```bash
-# Verify CLI installation and environment health
-flagforge doctor
-
-# Scan current directory for feature flag references
-flagforge scan .
-
-# Scan an external public GitHub repository
-flagforge scan-repo https://github.com/Flagsmith/flagsmith-js-client
-
-# Map flag dependencies across components
-flagforge dependencies
-
-# Generate a formatted markdown release report
-flagforge report --format markdown
-```
-
----
-
-## 8. Verified QA & Testing Results
-
-Every subsystem in FlagForge is backed by reproducible automated tests. No historical test counts or unverified claims are reported.
-
-```
-======================================================================
-FLAGFORGE TEST SUITE EXECUTION SUMMARY (2026-11-29)
-======================================================================
-1. Backend Tests (pytest)        : 67 passed in 28.86s
-2. CLI Companion Tests (unittest): 12 passed in 0.068s
-3. Setup Script Tests (pytest)   : 3 passed, 1 skipped (Windows symlink)
-4. Frontend ESLint               : 0 warnings, 0 errors
-5. Frontend TypeScript Check     : 0 type errors
-6. Frontend Production Build     : 20 routes compiled successfully
-7. Frontend E2E (Playwright)     : 1 workflow passed (18 route views verified)
-8. Multi-Repo Scanner Evaluation : 6 repositories verified (5 remote + 1 local)
-======================================================================
-TOTAL PASS RATE: 100% of applicable tests passed
-======================================================================
-```
-For complete logs and test case lists, see the [Master Verification Report](docs/VERIFICATION_REPORT.md).
-
----
-
-## 9. Security & Safety Guarantees
-
-- **Strict Multi-Tenant Isolation:** Enforced on every database query using authenticated organization contexts. Cross-tenant access is tested and rejected with HTTP 403/404.
-- **SSRF Hardening:** URL validation blocks private IP ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), AWS/GCP cloud metadata (`169.254.169.254`), and loopback addresses.
-- **Credential Encryption at Rest:** API tokens and webhook secrets are encrypted with Fernet authenticated encryption before database storage.
-- **Brute-Force Rate Limiting:** Redis-backed rate limiting on authentication routes with fail-closed behavior during store interruptions.
-- **No In-Place Code Mutation:** Scanning and CLI diffing are strictly read-only and never alter provider state without operator review.
-
----
-
-## 10. Honest Boundaries & Current Limitations
-
-In adherence to technical truth and open-source transparency:
-1. **Rollback Endpoint is HTTP 501:** Automated rollback execution returns `501 Not Implemented`. Because multi-provider state reconciliation cannot be guaranteed atomic without distributed transactions, rollback actions require manual confirmation in the Flagsmith console.
-2. **Chaos Lab is Synthetic:** The Chaos simulation exercises Staging topologies and telemetry graphs synthetically; it does not inject actual network partition faults into third-party cloud infrastructure.
-3. **Scanner Language Coverage:** Static AST scanning is currently implemented for Python and TypeScript/JavaScript. Go, Java, Rust, and C# are safely identified as unsupported.
-4. **Missing Telemetry Policy:** When telemetry is missing or unavailable, Release Guardian defaults to conservative risk scoring and mandates manual approval.
-
-See [Known Limitations](docs/KNOWN_LIMITATIONS.md) for full architectural boundary conditions.
-
----
-
-## 11. Documentation Directory
-
-- [System Architecture](docs/ARCHITECTURE.md)
-- [Docker Setup & Profiles](docs/DOCKER_SETUP.md)
-- [Master Verification Report](docs/VERIFICATION_REPORT.md)
-- [Multi-Repository Scanning Benchmark](docs/MULTI_REPO_SCANNING_REPORT.md)
-- [Known Limitations](docs/KNOWN_LIMITATIONS.md)
-- [Security Review](docs/SECURITY_REVIEW.md)
-- [Flagsmith Setup Guide](docs/FLAGSMITH_SETUP.md)
-- [CLI Reference Manual](cli/README.md)
-- [Backend Documentation](backend/README.md)
-- [Frontend Documentation](frontend/README.md)
-- [Demo Application](demo-app/README.md)
-
----
-
-<div align="center">
-Built with precision for reliable, transparent feature-flag engineering.
-</div>
+Flagsmith remains the system of record for flag configuration and evaluation. FlagForge provides an organization-scoped workspace for release intelligence; it does not replace the provider.
+
+### Who it helps
+
+- **Developers** locating flag calls, checking environment differences and reviewing cleanup candidates.
+- **Release engineers** understanding dependencies and seeing deterministic, policy-based risk guidance.
+- **Platform teams** connecting provider data and authenticated OpenTelemetry metrics to a shared release workflow.
+
+## What teams can do
+
+| Area | Developer benefit |
+| --- | --- |
+| Flagsmith integration | Import project, environment and flag metadata into a tenant-scoped workspace. |
+| Source scanner | Find supported Python, JavaScript and TypeScript flag references with file and line evidence; dynamic keys are reported without guessing. |
+| Dependency map | Trace source-backed flag-to-file relationships and review potential blast radius. |
+| Release Guardian | Calculate a deterministic 0–100 risk score from policy weights, dependency evidence and available telemetry. |
+| Runtime monitor | Inspect authenticated request, error and latency metrics when an organization has configured a telemetry source. |
+| Incidents and audit history | Review recorded events and release context in the workspace. |
+| Cleanup Studio | Inspect candidate references and preview a human-reviewed change. |
+| Chaos Lab | Explore clearly labeled synthetic Staging scenarios without provider mutation or generated load. |
+| Companion CLI | Run local or public-repository scans and read-only environment comparisons from a terminal. |
+| Organization security | Keep projects, integrations, credentials and data scoped to organization membership and role checks. |
+
+Guardian recommendations are advisory. Missing telemetry is insufficient evidence, not a healthy signal. Automated provider rollback is unavailable: its endpoint returns HTTP 501 and does not mutate Flagsmith. FlagForge's application-owned GitHub cleanup-to-PR workflow has not been live-verified; see the dated verification report.
+
+## How it works
+
+1. An organization connects its Flagsmith instance through the Management API.
+2. FlagForge stores provider credentials encrypted on the backend and imports provider metadata.
+3. Developers scan local source or an authorized GitHub repository. Scans extract supported calls and line-level evidence; repository code is never executed.
+4. Evidence-based dependency relationships and configured telemetry become inputs to policy evaluation.
+5. Engineers review risk, incident context and cleanup previews before making changes in Flagsmith or source control.
+
+The local demo also includes synthetic sample records; those are labeled separately from live provider and customer telemetry.
+
+## Architecture
+
+    Next.js dashboard ── REST/JWT ── FastAPI API ── PostgreSQL
+                                         │
+                                         ├── Redis Streams ── background worker
+                                         ├── Flagsmith Management API
+                                         └── authenticated OTLP ingestion ← Collector ← demo app
+    Companion CLI ── local source scan / read-only public GitHub archive scan
+
+FlagForge and the self-hosted Flagsmith service use separate PostgreSQL databases. Redis supports queued repository scans and synchronization. The scanner runs repository download, extraction and parsing off the API event loop. See [Architecture](docs/ARCHITECTURE.md) for the detailed service and data flows.
+
+## Run the local demonstration
+
+### Requirements
+
+- Docker Desktop or Docker Engine with Compose v2
+- Python 3.11+ for environment setup and CLI use
+- Node.js 20+ for frontend development and browser tests
+
+From a fresh clone, generate local configuration and start the full local stack:
+
+    git clone https://github.com/shivamBhela/FlagForge.git
+    cd FlagForge
+    python scripts/ensure_env.py
+    .\setup.ps1 -Profile Full
+
+On Linux or macOS, use:
+
+    python3 scripts/ensure_env.py
+    ./setup.sh Full
+
+The setup scripts preserve existing named volumes and create a gitignored .env when needed. To start only the API, databases, worker and Flagsmith services, use the Core profile instead of Full.
+
+When the Full profile is healthy, open:
+
+- Dashboard: http://localhost:3000
+- API documentation: http://localhost:8000/api/v1/docs
+- Flagsmith: http://localhost:8081
+- Demo app health: http://localhost:8080/healthz
+
+Register a dedicated QA user in the dashboard. Configure real provider credentials only in the local Integrations screen or ignored .env; never commit tokens. Host ports bind to loopback by default.
+
+## Scan source with the CLI
+
+Install the companion package from the repository root:
+
+    python -m pip install -e ./cli
+    flagforge --help
+    flagforge scan examples/flagforge-feature-flag-sample
+    flagforge scan-repo https://github.com/Flagsmith/flagsmith-js-client
+    flagforge scan-repo https://github.com/Flagsmith/flagsmith-js-client --ref main
+    flagforge dependencies
+
+The CLI reads source files and public GitHub archives without executing repository code. Provider commands delegate to the official Flagsmith CLI. Environment comparison is read-only; CLI synchronization is dry-run only.
+
+## Verify changes
+
+Run these checks from the repository root:
+
+Activate a Python environment with backend/requirements.txt installed before running the Python test commands.
+
+    cd backend
+    python -m pytest -q
+
+    cd ../
+    python -m unittest discover -s cli/tests -v
+    python -m pytest -q scripts/tests
+
+    cd frontend
+    npm ci
+    npm run lint
+    npx tsc --noEmit
+    npm run build
+    npm run test:e2e
+
+The browser workflow needs the local application and database services running. The [Verification Report](docs/VERIFICATION_REPORT.md) records fresh results, skipped checks, benchmark evidence and integration boundaries for a specific source revision. GitHub Actions provides the corresponding backend, CLI, frontend, Compose, hygiene and isolated-browser jobs.
+
+## Documentation
+
+- [System architecture](docs/ARCHITECTURE.md)
+- [Local Docker setup](docs/DOCKER_SETUP.md) and [self-hosted quickstart](docs/SELF_HOSTED_QUICKSTART.md)
+- [Flagsmith setup](docs/FLAGSMITH_SETUP.md) and [integrations](docs/INTEGRATIONS.md)
+- [Security review](docs/SECURITY.md) and [known limitations](docs/KNOWN_LIMITATIONS.md)
+- [Verification report](docs/VERIFICATION_REPORT.md) and [multi-repository scan results](docs/MULTI_REPO_SCANNING_REPORT.md)
+- [Backend](backend/README.md), [frontend](frontend/README.md), [CLI](cli/README.md), [demo app](demo-app/README.md), [tests](tests/README.md) and [example project](examples/flagforge-feature-flag-sample/README.md)
+
+## License
+
+FlagForge is available under the [Apache License 2.0](LICENSE).

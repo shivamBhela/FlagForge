@@ -1,12 +1,15 @@
-# FlagForge feature-flag scanner sample
+# Source-scanning example
 
-This small source-only example gives the local scanner reproducible evidence in both TypeScript and Python. It contains no credentials and has no install or execution requirements.
+This source-only project demonstrates how FlagForge finds literal Python and TypeScript feature-flag calls and reports a dynamic key without guessing its value. It uses a small mock client interface and has no credentials or runtime installation requirements.
 
-From the FlagForge repository root, run:
+## Files
 
-```powershell
-python cli/flagforge_cli.py scan examples/flagforge-feature-flag-sample
-python cli/flagforge_cli.py dependencies
-```
+- src/checkout.ts calls two Flagsmith-style feature checks, including a variable key.
+- src/refunds.py shows a Python Flagsmith-style feature check.
 
-Expected references include `checkout_v2_redesign` and `instant_refunds`, plus one dynamic reference reported without guessing a key. The scanner reads source files and does not execute this example.
+From the FlagForge repository root:
+
+    python cli/flagforge_cli.py scan examples/flagforge-feature-flag-sample
+    python cli/flagforge_cli.py dependencies
+
+The scan reads files as text and never executes them. Expected literal keys include checkout_v2_redesign and instant_refunds; the variable reference is labeled dynamic. See docs/MULTI_REPO_SCANNING_REPORT.md for the separately measured public-repository scans.
